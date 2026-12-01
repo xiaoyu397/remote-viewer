@@ -88,13 +88,16 @@ npm start -- --root /data --port 8080
 | Argument | Default | Description |
 | --- | --- | --- |
 | `--root` | `.` | 文件浏览根目录 |
-| `--port` | `8080` | HTTP 服务端口 |
+| `--port` | `8080` | 服务端口 |
 | `--host` | `127.0.0.1` | 服务监听地址 |
+| `--tls-cert`、`--tls-key` | 未设置 | HTTPS 证书链和私钥文件路径，须同时设置 |
 | `--no-server-gpu` | 关闭此选项 | 禁用服务器 GPU 渲染，仅使用本机浏览器 |
 
 ### Remote access
 
-推荐通过 SSH 端口转发访问。在本地电脑执行：
+### SSH 端口转发
+
+使用默认启动参数，在本地电脑执行：
 
 ```bash
 ssh -N -L 8080:127.0.0.1:8080 user@server
@@ -103,6 +106,30 @@ ssh -N -L 8080:127.0.0.1:8080 user@server
 随后打开 [http://localhost:8080](http://localhost:8080)。
 
 使用 VS Code Remote SSH 时，也可以在 **Ports** 面板转发服务器的 8080 端口，并在浏览器中打开。
+
+### 公网访问与 Token 登录
+
+准备一个指向服务器的域名和浏览器信任的 TLS 证书。选择允许共享的 `--root` 目录，将 TLS 私钥和保存 Token 的文件放在目录之外。持有同一 Token 的人均可浏览和下载该目录中的可见文件。
+
+首次设置时，运行 `openssl rand -hex 32`，将输出保存到密码管理器。启动服务时在 Bash 中粘贴该 Token（输入时不回显）：
+
+```bash
+read -rsp 'Remote Viewer Token: ' RV_ACCESS_TOKEN && echo
+export RV_ACCESS_TOKEN
+node server.mjs --root /data --host 0.0.0.0 --port 8080 \
+  --tls-cert /etc/letsencrypt/live/view.example.com/fullchain.pem \
+  --tls-key /etc/letsencrypt/live/view.example.com/privkey.pem
+```
+
+在服务器防火墙或云安全组中放行所选 TCP 端口，打开 `https://view.example.com:8080` 并输入 Token。替换示例域名和证书路径。非回环地址监听要求同时启用 Token 和 TLS。
+
+已有 HTTPS 反向代理时，在上述 shell 中设置 `RV_ACCESS_TOKEN` 后，用 `node server.mjs --root /data` 启动本机 HTTP 后端。代理应保留外部请求的 Host（含非默认端口），转发到 `127.0.0.1:8080`，只对外开放代理的 HTTPS 端口。
+
+浏览器登录后可在右上角退出。登录会话有效期为 12 小时，服务重启会使所有会话失效。更换 Token 后重启服务即可撤销旧 Token。默认本机和 SSH 模式可省略 `RV_ACCESS_TOKEN`。脚本可在 HTTPS 请求头中传入同一个 Token，例如：
+
+```bash
+curl --oauth2-bearer "$RV_ACCESS_TOKEN" https://view.example.com:8080/api/list
+```
 
 ## 同时查看多个 3DGS 模型
 
@@ -201,7 +228,7 @@ npm run build
 
 ## Security & Limitations
 
-- 当前版本没有登录认证，不应直接暴露至公网；推荐使用 SSH 隧道或受信任的访问环境。
+- 对外共享使用 HTTPS 和访问 Token。每个 Token 对应整个实例的共享目录，如需隔离不同用户的数据，可分别启动实例。
 - 文件浏览为只读，服务端限制真实路径位于指定根目录内，并隐藏点文件。仍应只将允许访问的数据放在该根目录下。
 - 大型 GS 模型的加载性能取决于网络带宽、本地浏览器内存和 GPU 能力。
 - 图片、音频及模型的特殊编码可能无法解码；视频兼容播放需要可用的 FFmpeg。

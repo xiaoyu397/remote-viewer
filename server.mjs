@@ -1,3 +1,6 @@
+import {installAuth} from './auth.mjs';
+import http from 'node:http';
+import https from 'node:https';
 import {installCheckpoints} from './checkpoint.mjs';
 import {installGpu} from './gpu-server.mjs';
 import {installUpdates} from './update.mjs';
@@ -7,11 +10,24 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
-const {values:o}=parseArgs({allowNegative:true,options:{'server-gpu':{type:'boolean',default:true},root:{type:'string',default:'.'},port:{type:'string',default:'8080'},host:{type:'string',default:'127.0.0.1'}}});
+const {values:o}=parseArgs({allowNegative:true,options:{'tls-cert':{type:'string'},'tls-key':{type:'string'},'server-gpu':{type:'boolean',default:true},root:{type:'string',default:'.'},port:{type:'string',default:'8080'},host:{type:'string',default:'127.0.0.1'}}});
 const root=await fs.realpath(o.root), base=path.dirname(fileURLToPath(import.meta.url));
 const allowed=p=>p===root||p.startsWith(root.endsWith(path.sep)?root:root+path.sep);
 async function resolve(p){if(typeof p!=='string')throw Error('Invalid path');const target=await fs.realpath(path.resolve(root,p));if(!allowed(target))throw Error('Outside model directory');return target;}
 const app=express();app.disable('x-powered-by');
+const cert = o['tls-cert'], key = o['tls-key'];
+if ((cert === undefined) !== (key === undefined)) throw Error('请同时设置 --tls-cert 和 --tls-key。');
+const tls = cert !== undefined;
+installAuth(app, {token:process.env.RV_ACCESS_TOKEN, host:o.host, tls});
+delete process.env.RV_ACCESS_TOKEN;
+let server;
+if (tls) {
+  const privateKey = await fs.realpath(key);
+  if (allowed(privateKey)) throw Error('TLS 私钥必须位于文件浏览根目录之外。');
+  server = https.createServer({cert:await fs.readFile(cert), key:await fs.readFile(privateKey)}, app);
+} else {
+  server = http.createServer(app);
+}
 app.get('/api/list',async(req,res)=>{
   try {
     const dir = await resolve(req.query.path ?? '');
@@ -37,4 +53,4 @@ installCheckpoints(app,resolve,root);
 await installUpdates(app,{base,host:o.host});
 await installVideo(app,resolve,root);
 app.use(express.static(path.join(base,'dist')));
-app.listen(Number(o.port),o.host,()=>{process.send?.({type:'ready'}); console.log(`GS Viewer: http://${o.host}:${o.port}\nModels: ${root}`);});
+server.listen(Number(o.port),o.host,()=>{process.send?.({type:'ready'}); console.log(`GS Viewer: ${tls?'https':'http'}://${o.host.includes(':')?'['+o.host+']':o.host}:${server.address().port}\nModels: ${root}`);});

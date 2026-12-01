@@ -18,6 +18,11 @@ export function installGpu(app,{enabled,root,resolve,models,dist}) {
   const sessions=new Map();
   // Renderer pages load only this loopback server's viewer bundle and model route.
   const workerApp=express();
+  const workerKey = randomUUID();
+  workerApp.use((req,res,next) => {
+    if (req.headers.cookie !== 'rv_worker='+workerKey) return res.sendStatus(403);
+    next();
+  });
   workerApp.use(models,express.static(dist));
   const listener=workerApp.listen(0,'127.0.0.1');
   let launching;
@@ -68,7 +73,9 @@ export function installGpu(app,{enabled,root,resolve,models,dist}) {
       const page=await (await browser()).newPage({viewport:{width:64,height:64}});
       if (!sessions.has(id)) { await page.close(); throw Error('GPU 会话已关闭'); }
       session.page=page;
-      await page.goto('http://127.0.0.1:'+listener.address().port+'/model.html?worker');
+      const origin = 'http://127.0.0.1:'+listener.address().port;
+      await page.context().addCookies([{name:'rv_worker', value:workerKey, url:origin, httpOnly:true, sameSite:'Strict'}]);
+      await page.goto(origin+'/model.html?worker');
       await page.waitForFunction(()=>Boolean(window.gpuWorker));
       const info=await page.evaluate(p=>window.gpuWorker.load(p),relative);
       session.deadline=Date.now()+90000;

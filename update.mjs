@@ -75,7 +75,7 @@ export async function installUpdates(app, {base, host}) {
     catch { res.status(502).json({error:'无法检查 GitHub 更新，请检查服务器的网络连接及 curl。'}); }
   });
   api.post('/install',express.json({limit:'1kb'}),async(req,res)=>{
-    if (!canInstall(req) || !req.is('application/json') || req.get('origin')!=='http://'+req.get('host'))
+    if (!canInstall(req) || !req.is('application/json') || req.get('origin')!==req.protocol+'://'+req.get('host'))
       return res.status(403).json({error:'请用本机或 SSH 转发的 localhost 地址打开免安装版。'});
     if (phase!=='idle') return res.status(409).json({error:'正在更新，请稍候。'});
     phase='checking'; notice='';

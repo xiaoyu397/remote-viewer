@@ -14,7 +14,7 @@ npm run build
 cp -R dist "$bundle/"
 cp scripts/portable-launcher.mjs "$bundle/server.mjs"
 cp server.mjs "$bundle/service.mjs"
-cp update.mjs gpu-server.mjs checkpoint.mjs transcode.mjs inspect_checkpoint.py \
+cp auth.mjs update.mjs gpu-server.mjs checkpoint.mjs transcode.mjs inspect_checkpoint.py \
   README.md package.json package-lock.json "$bundle/"
 npm ci --prefix "$bundle" --omit=dev --ignore-scripts --no-audit --no-fund
 git rev-parse HEAD > "$bundle/REVISION"
