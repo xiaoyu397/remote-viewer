@@ -54,7 +54,7 @@ export function installAuth(app, {token, host, tls}) {
   });
   function showLogin(res, status = 200, error) {
     res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
-    res.set('Referrer-Policy','no-referrer').status(status).send(loginPage(error));
+    res.set('Referrer-Policy','same-origin').status(status).send(loginPage(error));
   }
   app.get('/auth/login', (_req, res) => showLogin(res));
   app.post('/auth/login', express.urlencoded({extended:false, limit:'1kb', parameterLimit:1}), (req, res) => {

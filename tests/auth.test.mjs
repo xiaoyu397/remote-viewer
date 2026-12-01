@@ -61,7 +61,10 @@ test('token login protects the viewer, APIs and byte ranges over HTTPS', {timeou
     assert.equal((await request(route,{method})).status,401,route);
   }
   assert.equal((await request('/')).headers.location,'/auth/login');
-  assert.match((await request('/auth/login')).text,/访问 Token/);
+  const loginForm = await request('/auth/login');
+  assert.match(loginForm.text,/访问 Token/);
+  // Browsers need a same-origin Referer policy to include Origin when posting the form.
+  assert.equal(loginForm.headers['referrer-policy'],'same-origin');
   const form = {method:'POST', headers:{'content-type':'application/x-www-form-urlencoded',origin}};
   assert.equal((await request('/auth/login',{...form,body:'token=wrong'})).status,401);
   const login = await request('/auth/login',{...form,body:'token='+token});
