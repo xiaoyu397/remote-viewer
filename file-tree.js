@@ -25,7 +25,7 @@ export function createFileTree({ root, search, refresh, collapse, openFolder, fo
     if(copied) notify('已复制：'+value); else window.prompt('请手动复制路径',value);
   }
   function relativePath(path) {return workspace ? (path===workspace ? '.' : path.slice(workspace.length+1)) : (path || '.');}
-  function absolutePath(path) {return serverRoot.replace(/\\/$/,'')+'/'+path;}
+  function absolutePath(path) {return path ? serverRoot + (serverRoot.endsWith('/') ? '' : '/') + path : serverRoot;}
   function context(event,entry) {
     event.preventDefault(); event.stopPropagation(); menu.replaceChildren();
     const action=(label,fn)=>{const b=document.createElement('button'); b.type='button'; b.textContent=label; b.setAttribute('role','menuitem'); b.onclick=()=>{closeMenu();fn();}; menu.append(b);};
