@@ -1,7 +1,7 @@
 import express from 'express';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {createHash} from 'node:crypto';
+import {createHash,timingSafeEqual} from 'node:crypto';
 import {createReadStream} from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -65,18 +65,29 @@ export async function installUpdates(app, {base, host}) {
   const api = express.Router();
   app.use('/api/update',api);
   api.use((_req,res,next)=>{res.set('Cache-Control','no-store'); next();});
-  function canInstall(req) {
+  const token=process.env.RV_UPDATE_TOKEN || '';
+  const remoteEnabled=token.length>=32;
+  function localInstall(req) {
     return Boolean(home && loopback(host) && loopback(req.socket.remoteAddress) && loopback(req.hostname)
       && !req.headers.forwarded && !req.headers['x-forwarded-for'] && !req.headers['x-forwarded-host']);
   }
-  api.get('/status',(req,res)=>res.json({current,phase,notice,portable:Boolean(home),canInstall:canInstall(req)}));
+  function validToken(req) {
+    if(!remoteEnabled)return false;
+    const supplied=req.get('x-rv-update-token') || '';
+    return timingSafeEqual(createHash('sha256').update(token).digest(),createHash('sha256').update(supplied).digest());
+  }
+  function sameOrigin(req) {
+    const origin=req.get('origin'), authority=req.get('host');
+    return Boolean(authority && (origin==='http://'+authority || origin==='https://'+authority));
+  }
+  api.get('/status',(req,res)=>res.json({current,phase,notice,portable:Boolean(home),canInstall:Boolean(home&&(localInstall(req)||remoteEnabled)),requiresToken:!localInstall(req)&&remoteEnabled}));
   api.get('/check',async (_req,res)=>{
     try { const {tag}=await check(); res.json({tag, available:tag!=='build-'+current.slice(0,12)}); }
     catch { res.status(502).json({error:'无法检查 GitHub 更新，请检查服务器的网络连接及 curl。'}); }
   });
   api.post('/install',express.json({limit:'1kb'}),async(req,res)=>{
-    if (!canInstall(req) || !req.is('application/json') || req.get('origin')!=='http://'+req.get('host'))
-      return res.status(403).json({error:'请用本机或 SSH 转发的 localhost 地址打开免安装版。'});
+    if (!home || !req.is('application/json') || !sameOrigin(req) || (!localInstall(req) && !validToken(req)))
+      return res.status(403).json({error:'更新未授权：请使用本机访问，或配置并输入有效的 RV_UPDATE_TOKEN。'});
     if (phase!=='idle') return res.status(409).json({error:'正在更新，请稍候。'});
     phase='checking'; notice='';
     let release;

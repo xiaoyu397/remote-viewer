@@ -1,4 +1,4 @@
-import {Box3, Euler, PerspectiveCamera, Vector3} from 'three';
+import {Box3, Euler, PerspectiveCamera, Quaternion, Vector3} from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {createRemoteRenderer} from './remote-renderer.js';
 
@@ -26,9 +26,18 @@ if (params.has('worker')) {
 
 function initPane(path) {
   const surface = el('surface'), camera = new PerspectiveCamera(90,1,.001,10000);
-  const orbit = new OrbitControls(camera,surface);
-  orbit.enableDamping = true;
-  orbit.enabled = false;
+  let orbit;
+  const coordinate = el('coordinate');
+  const basis = new Quaternion(), localRotation = new Quaternion();
+  function configureCoordinate() {
+    orbit?.dispose();
+    const cv = coordinate.value === 'cv';
+    camera.up.set(0,cv ? -1 : 1,0);
+    basis.setFromAxisAngle(new Vector3(1,0,0),cv ? Math.PI : 0);
+    orbit = new OrbitControls(camera,surface);
+    orbit.enableDamping = true;
+    orbit.enabled = false;
+  }
   const look = new Euler(0,0,0,'YXZ'), direction = new Vector3();
   const keys = new Set(), movement = new Set(['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','ShiftLeft','ShiftRight']);
   let stage, bounds, ready=false, flipped=false, visible=true, drag, epoch=0, raf=0, last=0;
@@ -45,7 +54,7 @@ function initPane(path) {
     else if (keys.size) {
       const axis = (positive,negative) => Number(keys.has(positive))-Number(keys.has(negative));
       direction.set(axis('KeyD','KeyA'),0,axis('KeyS','KeyW')).applyQuaternion(camera.quaternion);
-      direction.y += axis('KeyE','KeyQ');
+      direction.addScaledVector(camera.up,axis('KeyE','KeyQ'));
       const fast = keys.has('ShiftLeft') || keys.has('ShiftRight');
       camera.position.addScaledVector(direction.normalize(),dt * Number(el('speed').value) * (fast ? 4 : 1));
     }
@@ -127,17 +136,20 @@ function initPane(path) {
     if (flipped) { center.y*=-1; center.z*=-1; }
     const half=camera.fov*Math.PI/360;
     const distance=radius*1.1/Math.sin(Math.min(half,Math.atan(Math.tan(half)*camera.aspect)));
-    setMode(true); orbit.target.copy(center); camera.position.copy(center).z+=distance;
+    setMode(true); orbit.target.copy(center); camera.position.copy(center).z+=(coordinate.value==='cv' ? -1 : 1)*distance;
     camera.near=Math.max(.00001,radius/10000); camera.far=Math.max(100,distance+100*radius);
     orbit.update();
   }
   el('global').onclick=frame;
   el('flip').onclick=() => { flipped=!flipped; if (orbit.enabled) frame(); };
-  el('reset').onclick=() => {
-    setMode(false); look.set(0,0,0,'YXZ'); camera.position.set(0,0,0); camera.quaternion.identity();
+  function resetOrigin() {
+    setMode(false); look.set(0,0,0,'YXZ'); camera.position.set(0,0,0); camera.quaternion.copy(basis);
     camera.near=.001; camera.far=10000; setFov(90);
-  };
-  el('fps').onclick=() => { setMode(false); look.setFromQuaternion(camera.quaternion,'YXZ'); };
+  }
+  el('reset').onclick=resetOrigin;
+  coordinate.onchange=()=>{configureCoordinate(); resetOrigin();};
+  configureCoordinate(); resetOrigin();
+  el('fps').onclick=() => { setMode(false); look.setFromQuaternion(localRotation.copy(basis).invert().multiply(camera.quaternion),'YXZ'); };
   el('fov').oninput=e => setFov(Number(e.target.value));
   el('speed').oninput=e => { el('speedval').textContent=Number(e.target.value).toFixed(1); };
   el('full').onclick=() => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
@@ -152,7 +164,7 @@ function initPane(path) {
     look.y-=(e.clientX-drag.x)*.003;
     look.x=Math.max(-Math.PI/2+.001,Math.min(Math.PI/2-.001,look.x-(e.clientY-drag.y)*.003));
     drag.x=e.clientX; drag.y=e.clientY;
-    camera.quaternion.setFromEuler(look);
+    camera.quaternion.copy(basis).multiply(localRotation.setFromEuler(look));
   };
   for (const event of ['pointerup','pointercancel','lostpointercapture']) surface.addEventListener(event,()=>{drag=null;});
   surface.addEventListener('wheel',e => {

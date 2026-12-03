@@ -26,7 +26,7 @@ app.get('/api/list',async(req,res)=>{
       }));
     }
     items.sort((a,b) => Number(b.directory)-Number(a.directory) || a.name.localeCompare(b.name));
-    res.json({path:relative,items});
+    res.json({path:relative,root,absolutePath:dir,items});
   } catch(e) { res.status(400).json({error:e.message}); }
 });
 const models=express.Router();

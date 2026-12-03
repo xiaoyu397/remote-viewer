@@ -16,6 +16,7 @@
     <h2 id="update-title">软件更新</h2>
     <p id="update-version"></p>
     <p id="update-message" role="status"></p>
+    <label id="update-token-label" hidden>更新 Token <input id="update-token" type="password" autocomplete="off" spellcheck="false"></label>
     <div class="update-actions">
       <a href="https://github.com/xiaoyu397/remote-viewer/releases/latest" target="_blank" rel="noreferrer">发布说明</a>
       <button id="apply-update" hidden>更新并重启</button>
@@ -26,12 +27,12 @@
   <div id="workspace">
     <aside id="sidebar" aria-label="文件目录">
       <div class="sidebar-heading">
-        <h2>文件</h2>
+        <h2>文件</h2><button id="open-folder" title="打开服务器文件夹 (Open Folder)">Open Folder</button>
         <button id="refresh" class="icon-button" title="刷新" aria-label="刷新"><span class="icon refresh-icon"></span></button>
         <button id="collapse" class="icon-button" title="折叠全部" aria-label="折叠全部"><span class="icon collapse-icon"></span></button>
       </div>
       <label class="filter"><span class="icon search-icon"></span><input id="search" type="search" aria-label="筛选已展开文件" placeholder="筛选已展开文件"></label>
-      <div id="files"></div>
+      <div id="folder-location" title="当前工作区"></div><div id="files"></div>
     </aside>
     <div id="splitter" role="separator" tabindex="0" aria-label="文件目录宽度" aria-orientation="vertical" aria-controls="sidebar" title="拖动调整目录宽度，也可使用左右方向键"></div>
     <main>

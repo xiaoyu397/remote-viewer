@@ -55,17 +55,18 @@ else fs.copyFileSync(dir+'/asset.tgz',args[index+1]);
     ]}));
   }
   let service;
-  function start() {
-    service=spawn(process.execPath,[path.join(home,'server.mjs'),'--root',modelDir,'--port',String(port),'--no-server-gpu'],{
-      env:{...process.env,PATH:fakeBin+path.delimiter+process.env.PATH,TEST_RELEASE:assets},stdio:'ignore'
+  const updateToken='test-update-token-'.repeat(3);
+  function start(remote=false) {
+    service=spawn(process.execPath,[path.join(home,'server.mjs'),'--root',modelDir,'--port',String(port),'--no-server-gpu',...(remote?['--host','0.0.0.0']:[])],{
+      env:{...process.env,PATH:fakeBin+path.delimiter+process.env.PATH,TEST_RELEASE:assets,RV_UPDATE_TOKEN:remote?updateToken:''},stdio:'ignore'
     });
   }
   async function stop() {
     if (!service || service.exitCode!==null || service.signalCode!==null) return;
     const closed=once(service,'close'); service.kill(); await closed;
   }
-  const apply=(version,from=origin)=>fetch(origin+'/api/update/install',{method:'POST',
-    headers:{Origin:from,'Content-Type':'application/json'},body:JSON.stringify({tag:tag(version)})});
+  const apply=(version,from=origin,token='')=>fetch(origin+'/api/update/install',{method:'POST',
+    headers:{Origin:from,'Content-Type':'application/json',...(token?{'X-RV-Update-Token':token}:{})},body:JSON.stringify({tag:tag(version)})});
   try {
     await fixture(first,{badHash:true});
     start(); const s=await waitFor(s=>s.current===original);
@@ -74,8 +75,12 @@ else fs.copyFileSync(dir+'/asset.tgz',args[index+1]);
     assert.equal((await apply(first)).status,202);
     await waitFor(s=>s.current===original && s.notice.includes('SHA-256'));
     await stop();
-    await fixture(first); start(); await waitFor(s=>s.current===original);
-    assert.equal((await apply(first)).status,202);
+    await fixture(first); start(true); const remote=await waitFor(s=>s.current===original);
+    assert.equal(remote.requiresToken,true);
+    assert.equal((await apply(first)).status,403);
+    assert.equal((await apply(first,origin,'wrong')).status,403);
+    assert.equal((await apply(first,'http://example.invalid',updateToken)).status,403);
+    assert.equal((await apply(first,origin,updateToken)).status,202);
     await waitFor(s=>s.current===first && s.phase==='idle');
     assert.equal(await (await fetch(origin+'/model/keep.txt')).text(),'original');
     assert.equal((await (await fetch(origin+'/api/gpu')).json()).enabled,false);

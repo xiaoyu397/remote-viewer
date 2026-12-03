@@ -11,6 +11,7 @@ const url=e=>'/model/'+e.path.split('/').map(encodeURIComponent).join('/');
 let tabs=[], active=null, generation=0;
 const selectFile = createFileTree({
   root: $('files'), search: $('search'), refresh: $('refresh'), collapse: $('collapse'),
+  openFolder: $('open-folder'), folderLocation: $('folder-location'), notify: status,
   openFile: open, fileIcon: name => gs.test(name) ? 'model' : img.test(name) ? 'image' : video.test(name) ? 'video' : 'file'
 });
 function drawTabs(){$('tabs').replaceChildren();for(const e of tabs){const b=document.createElement('button');b.className=active?.path===e.path?'active':'';b.textContent=e.name+'  ';b.onclick=()=>open(e);const x=document.createElement('span');x.textContent='×';x.title='关闭';x.style.padding='4px';x.onclick=ev=>{ev.stopPropagation();closeModel(e.path);tabs=tabs.filter(t=>t.path!==e.path);if(active?.path===e.path){if(tabs.length)open((gs.test(e.name) && tabs.findLast(t=>gs.test(t.name))) || tabs.at(-1));else reset();}drawTabs();};b.append(x);$('tabs').append(b);}}
