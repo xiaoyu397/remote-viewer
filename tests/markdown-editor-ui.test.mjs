@@ -171,7 +171,12 @@ test('Markdown editing persists documents without losing unsaved or external cha
     await openEditor(page, 'document.md');
     const editor = page.locator('.ProseMirror[contenteditable="true"]');
     assert.equal(await editor.locator('h1').textContent(), '编辑文档');
-    assert.equal(await editor.locator('table').count(), 1);
+    // Milkdown also renders an empty table for the row/column drag preview.
+    const tables = editor.locator('table').filter({has:page.locator('tbody[data-content-dom="true"]')});
+    assert.equal(await tables.count(), 1, 'The document contains one editable table');
+    assert.deepEqual(await tables.locator('tr').evaluateAll(rows => rows.map(row =>
+      [...row.querySelectorAll('th, td')].map(cell => cell.textContent.trim())
+    )), [['项目', '状态'], ['编辑器', '测试中']]);
     await editor.click();
     await page.keyboard.press('Control+End');
     await page.keyboard.press('Enter');
