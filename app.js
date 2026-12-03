@@ -12,7 +12,10 @@ const markdown=/\.(?:md|markdown)$/i;
 const url=e=>'/model/'+e.path.split('/').map(encodeURIComponent).join('/');
 const pageTitle=document.title;
 let tabs=[], active=null, activePano=false, generation=0, routeEpoch=0;
-let previewRequest, routeRequest;
+let previewRequest, routeRequest, markdownSession;
+let historyPosition=Number.isSafeInteger(history.state?.rvPosition)?history.state.rvPosition:0;
+let currentLocation=location.href, restoringHistory=false;
+history.replaceState({...history.state,rvPosition:historyPosition},'',location.href);
 const fileTree = createFileTree({
   root: $('files'), search: $('search'), refresh: $('refresh'), collapse: $('collapse'),
   openFolder: $('open-folder'), folderLocation: $('folder-location'), notify: status,
@@ -32,7 +35,24 @@ function cancelRoute() {
 function syncLocation(navigation='push') {
   if(navigation==='none')return;
   const href=filePreviewURL(location.href, {file:active?.path, folder:fileTree.getWorkspace(), pano:activePano});
-  if(href!==location.href)history[navigation==='replace'?'replaceState':'pushState'](null,'',href);
+  if(href!==location.href) {
+    if(navigation!=='replace')historyPosition++;
+    history[navigation==='replace'?'replaceState':'pushState']({...history.state,rvPosition:historyPosition},'',href);
+  }
+  currentLocation=href;
+}
+
+function disposeMarkdown() {
+  const previous=markdownSession;
+  markdownSession=null;
+  void previous?.destroy();
+  $('preview').classList.remove('is-editing-markdown');
+}
+
+function leaveMarkdown() {
+  if(markdownSession && !markdownSession.canLeave())return false;
+  disposeMarkdown();
+  return true;
 }
 
 function drawTabs() {
@@ -40,12 +60,15 @@ function drawTabs() {
   for(const e of tabs) {
     const b=document.createElement('button');
     b.className=active?.path===e.path?'active':'';
-    b.textContent=e.name+'  ';
+    const dirty=markdownSession?.path===e.path && markdownSession.isDirty();
+    b.textContent=e.name+(dirty?' •':'')+'  ';
+    b.title=e.path+(dirty?' · 未保存':'');
     b.onclick=()=>open(e);
     const x=document.createElement('span');
     x.textContent='×'; x.title='关闭'; x.style.padding='4px';
     x.onclick=ev=>{
       ev.stopPropagation();
+      if(active?.path===e.path && !leaveMarkdown())return;
       closeModel(e.path);
       tabs=tabs.filter(t=>t.path!==e.path);
       if(active?.path===e.path) {
@@ -60,6 +83,7 @@ function drawTabs() {
 }
 
 function reset({navigation='push'}={}) {
+  if(!leaveMarkdown())return false;
   if(navigation!=='none')cancelRoute();
   previewRequest?.abort();
   generation++;
@@ -76,9 +100,15 @@ function reset({navigation='push'}={}) {
   fileTree.select(null);
   drawTabs();
   syncLocation(navigation);
+  return true;
 }
 
 async function open(e,pano=false,{navigation='push'}={}) {
+  if(markdownSession?.path===e.path && navigation!=='none') {
+    markdownSession.focus();
+    return;
+  }
+  if(!leaveMarkdown())return false;
   if(navigation!=='none')cancelRoute();
   previewRequest?.abort();
   const id=++generation;
@@ -146,6 +176,9 @@ if(isGS){showModel(e,open);return;}if(pano){const f=document.createElement('ifra
 function hideMarkdownControl() {
   $('markdown-control').hidden = true;
   $('markdown-render').onchange = null;
+  $('markdown-edit').hidden = true;
+  $('markdown-edit').disabled = false;
+  $('markdown-edit').onclick = null;
 }
 
 function showText(file, preview, source) {
@@ -155,10 +188,11 @@ function showText(file, preview, source) {
 
   const id = generation;
   async function drawText() {
+    if(markdownSession)return;
     if (canRender && toggle.checked) {
       try {
         const { renderMarkdown } = await import('./markdown.js');
-        if (id !== generation || !toggle.checked) return;
+        if (id !== generation || !toggle.checked || markdownSession) return;
         const article = renderMarkdown(source, url(file));
         if (notice) {
           const footer = document.createElement('p');
@@ -167,7 +201,7 @@ function showText(file, preview, source) {
         }
         preview.replaceChildren(article);
       } catch (error) {
-        if (id !== generation || !toggle.checked) return;
+        if (id !== generation || !toggle.checked || markdownSession) return;
         toggle.checked = false;
         drawText();
         status('Markdown 渲染失败：' + error.message);
@@ -183,6 +217,35 @@ function showText(file, preview, source) {
   if (canRender) {
     $('markdown-control').hidden = false;
     toggle.onchange = drawText;
+    const edit=$('markdown-edit');
+    edit.hidden=false;
+    edit.onclick=async()=>{
+      if(markdownSession || edit.disabled)return;
+      edit.disabled=true;
+      try {
+        const {createMarkdownSession}=await import('./markdown-session.js');
+        if(id!==generation)return;
+        $('markdown-control').hidden=true;
+        edit.hidden=true;
+        markdownSession=createMarkdownSession({
+          host:preview, file, fileUrl:url(file), notify:status,
+          onChange:()=>drawTabs(),
+          onSaved:(_content,data)=>{file.size=data.size;},
+          onExit:()=>{
+            if(!leaveMarkdown())return;
+            toggle.checked=true;
+            void open(file);
+          }
+        });
+      } catch(error) {
+        if(id===generation) {
+          $('markdown-control').hidden=false;
+          edit.hidden=false;
+          edit.disabled=false;
+          status('无法打开 Markdown 编辑器：'+error.message);
+        }
+      }
+    };
   }
   drawText();
 }
@@ -236,7 +299,27 @@ async function restoreLocation() {
   }
 }
 
-window.addEventListener('popstate',()=>{void restoreLocation();});
+window.addEventListener('popstate',event=>{
+  if(restoringHistory) {restoringHistory=false;return;}
+  if(!leaveMarkdown()) {
+    const target=event.state?.rvPosition;
+    if(Number.isSafeInteger(target) && target!==historyPosition) {
+      restoringHistory=true;
+      history.go(historyPosition-target);
+    } else {
+      history.replaceState({...history.state,rvPosition:historyPosition},'',currentLocation);
+    }
+    return;
+  }
+  historyPosition=Number.isSafeInteger(event.state?.rvPosition)?event.state.rvPosition:0;
+  currentLocation=location.href;
+  void restoreLocation();
+});
+window.addEventListener('beforeunload',event=>{
+  if(!markdownSession || (!markdownSession.isDirty() && !markdownSession.isSaving()))return;
+  event.preventDefault();
+  event.returnValue='';
+});
 const initialQuery=new URLSearchParams(location.search);
 if(['file','folder','pano'].some(key=>initialQuery.has(key)))void restoreLocation();
 
