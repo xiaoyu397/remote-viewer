@@ -21,7 +21,7 @@ button {
 }
 button:hover { background: var(--hover); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.icon, #files button[title]::before, #files button[aria-expanded]::after, #preview:not(:has(*))::before {
+.icon, #files :is(button,a)[title]::before, #files button[aria-expanded]::after, #preview:not(:has(*))::before {
   display: inline-block; width: 16px; height: 16px; flex: none; background: currentColor;
   mask: var(--glyph) center / contain no-repeat;
 }
@@ -45,10 +45,10 @@ button:hover { background: var(--hover); }
 .filter:focus-within { outline: 2px solid var(--accent); outline-offset: -1px; }
 #search { width: 100%; min-width: 0; outline: none; border: 0; background: transparent; color: var(--fg); }
 #files { flex: 1; overflow: auto; padding: 0 6px 12px; color: var(--muted); }
-#files button { display: block; width: 100%; padding-block: 5px; border: 0; background: transparent; color: var(--fg); font-weight: 400; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-#files button:hover { background: var(--hover); }
-#files button.selected { background: var(--selected); box-shadow: inset 3px 0 var(--accent); }
-#files button[title]::before { content: ''; vertical-align: -3px; margin: 0 8px 0 14px; color: var(--muted); --glyph: url('@primer/octicons/build/svg/file-16.svg'); }
+#files :is(button,a) { display: block; width: 100%; padding: 5px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--fg); font: inherit; font-weight: 400; text-align: left; text-decoration: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#files :is(button,a):hover { background: var(--hover); }
+#files :is(button,a).selected { background: var(--selected); box-shadow: inset 3px 0 var(--accent); }
+#files :is(button,a)[title]::before { content: ''; vertical-align: -3px; margin: 0 8px 0 14px; color: var(--muted); --glyph: url('@primer/octicons/build/svg/file-16.svg'); }
 #files button[aria-expanded] { position: relative; }
 #files button[aria-expanded]::before { --glyph: url('@primer/octicons/build/svg/file-directory-fill-16.svg'); color: var(--accent); }
 #files button[aria-expanded]::after { content: ''; position: absolute; top: 50%; left: var(--indent); width: 12px; height: 12px; transform: translateY(-50%); color: var(--muted); --glyph: url('@primer/octicons/build/svg/chevron-right-16.svg'); }
@@ -91,10 +91,10 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
   #filename { flex-basis: calc(100% - 24px); }
 }
 
-#files button[title] { padding-left: var(--indent); }
-#files button[data-kind=image]::before { --glyph: url('@primer/octicons/build/svg/image-16.svg'); }
-#files button[data-kind=model]::before { --glyph: url('@primer/octicons/build/svg/package-16.svg'); }
-#files button[data-kind=video]::before { --glyph: url('@primer/octicons/build/svg/video-16.svg'); }
+#files :is(button,a)[title] { padding-left: var(--indent); }
+#files a[data-kind=image]::before { --glyph: url('@primer/octicons/build/svg/image-16.svg'); }
+#files a[data-kind=model]::before { --glyph: url('@primer/octicons/build/svg/package-16.svg'); }
+#files a[data-kind=video]::before { --glyph: url('@primer/octicons/build/svg/video-16.svg'); }
 #toggle-files[aria-expanded=false] .sidebar-icon { --glyph: url('@primer/octicons/build/svg/sidebar-expand-16.svg'); }
 
 .checkpoint { align-self: stretch; width: 100%; padding: 16px; overflow: auto; }
@@ -140,3 +140,4 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .folder-picker::backdrop {background:#0006;}
 .folder-picker form {display:flex;gap:8px;}.folder-picker input {flex:1;min-width:0;padding:6px;background:var(--bg);border:1px solid var(--border);border-radius:5px;}
 .folder-choices {max-height:40vh;overflow:auto;margin:8px 0;border:1px solid var(--border);}
+

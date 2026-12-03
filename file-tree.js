@@ -1,6 +1,6 @@
 const pageSize = 200;
 
-export function createFileTree({ root, search, refresh, collapse, openFolder, folderLocation, notify, openFile, fileIcon }) {
+export function createFileTree({ root, search, refresh, collapse, openFolder, folderLocation, notify, openFile, fileIcon, fileHref, copyLink, onWorkspaceChange }) {
   const cache = new Map();
   const requests = new Map();
   const expanded = new Set();
@@ -8,7 +8,7 @@ export function createFileTree({ root, search, refresh, collapse, openFolder, fo
   let selected = null;
   let selectedRow = null;
   let workspace = '', serverRoot = '';
-  let folderGeneration=0;
+  let folderGeneration=0, revealGeneration=0;
   const menu=document.createElement('div');
   menu.className='file-context-menu'; menu.hidden=true; menu.setAttribute('role','menu'); document.body.append(menu);
   const closeMenu=()=>{menu.hidden=true;};
@@ -31,14 +31,25 @@ export function createFileTree({ root, search, refresh, collapse, openFolder, fo
     const action=(label,fn)=>{const b=document.createElement('button'); b.type='button'; b.textContent=label; b.setAttribute('role','menuitem'); b.onclick=()=>{closeMenu();fn();}; menu.append(b);};
     action('Copy Path / 复制绝对路径',()=>copyPath(absolutePath(entry.path)));
     action('Copy Relative Path / 复制相对路径',()=>copyPath(relativePath(entry.path)));
-    if(entry.directory) action('Open Folder / 打开文件夹',()=>changeFolder(entry.path));
+    if(entry.directory) action('Open Folder / 打开文件夹',()=>openWorkspace(entry.path));
+    else action('Copy Preview Link / 复制预览链接',()=>copyLink(entry,workspace));
     menu.hidden=false; menu.style.left=Math.max(0,Math.min(event.clientX,innerWidth-menu.offsetWidth))+'px'; menu.style.top=Math.max(0,Math.min(event.clientY,innerHeight-menu.offsetHeight))+'px'; menu.firstElementChild.focus();
   }
   function updateFolderLabel(){const value=absolutePath(workspace);folderLocation.textContent=value;folderLocation.title=value;}
-  async function changeFolder(path) {
+  async function changeFolder(path, {notifyChange=true}={}) {
     const id=++folderGeneration;
-    try {const data=await fetchListing(path); if(id!==folderGeneration)return; workspace=data.path; serverRoot=data.root; expanded.clear(); limits.clear(); cache.set(workspace,data.items); search.value=''; updateFolderLabel(); redraw(); notify('已打开文件夹：'+data.absolutePath);}
-    catch(error){if(id===folderGeneration)notify('打开文件夹失败：'+error.message);}
+    revealGeneration++;
+    let data;
+    try {data=await fetchListing(path);}
+    catch(error){if(id!==folderGeneration)return null;throw error;}
+    if(id!==folderGeneration)return null;
+    workspace=data.path; serverRoot=data.root; expanded.clear(); limits.clear(); cache.set(workspace,data.items); search.value=''; updateFolderLabel(); redraw();
+    if(notifyChange){notify('已打开文件夹：'+data.absolutePath);onWorkspaceChange(workspace);}
+    return workspace;
+  }
+  async function openWorkspace(path) {
+    try {await changeFolder(path);}
+    catch(error){notify('打开文件夹失败：'+error.message);}
   }
   const picker=document.createElement('dialog'); picker.className='folder-picker'; picker.innerHTML='<h2>Open Folder</h2><p>选择服务器上的文件夹（限启动时指定的根目录）</p><form><input aria-label="文件夹路径" placeholder="绝对路径或相对于服务器根目录的路径"><button type="submit">打开</button></form><div class="folder-choices"></div><p role="status"></p><button type="button" class="close-picker">取消</button>'; document.body.append(picker);
   const field=picker.querySelector('input'), choices=picker.querySelector('.folder-choices'), feedback=picker.querySelector('[role=status]');
@@ -46,7 +57,7 @@ export function createFileTree({ root, search, refresh, collapse, openFolder, fo
   async function browse(path){const id=++pickerEpoch;feedback.textContent='正在加载…';choices.replaceChildren();try{const data=await fetchListing(path);if(id!==pickerEpoch||!picker.open)return;field.value=data.absolutePath;feedback.textContent='';const add=(label,p)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>browse(p);choices.append(b);};if(data.path)add('..',data.path.split('/').slice(0,-1).join('/'));for(const item of data.items.filter(e=>e.directory))add(item.name,item.path);}catch(e){if(id===pickerEpoch)feedback.textContent=e.message;}}
   openFolder.onclick=()=>{picker.showModal();browse(workspace);};
   picker.querySelector('.close-picker').onclick=()=>picker.close();
-  picker.querySelector('form').onsubmit=async e=>{e.preventDefault();const id=++pickerEpoch;try{const data=await fetchListing(field.value);if(id!==pickerEpoch||!picker.open)return;picker.close();changeFolder(data.path);}catch(error){if(id===pickerEpoch)feedback.textContent=error.message;}};
+  picker.querySelector('form').onsubmit=async e=>{e.preventDefault();const id=++pickerEpoch;try{const data=await fetchListing(field.value);if(id!==pickerEpoch||!picker.open)return;picker.close();await openWorkspace(data.path);}catch(error){if(id===pickerEpoch)feedback.textContent=error.message;}};
   picker.addEventListener('close',()=>pickerEpoch++);
   folderLocation.oncontextmenu=e=>context(e,{path:workspace,directory:true});
 
@@ -101,19 +112,24 @@ export function createFileTree({ root, search, refresh, collapse, openFolder, fo
       const folders = [];
       while (count < Math.min(limit, rows.length)) {
         const entry = rows[count++];
-        const row = document.createElement('button');
+        const row = document.createElement(entry.directory ? 'button' : 'a');
         row.style.setProperty('--indent', (4 + depth * 16) + 'px');
         row.title = entry.path;
         row.oncontextmenu=event=>context(event,entry);
         fragment.append(row);
         if (!entry.directory) {
+          row.href = fileHref(entry,workspace);
           row.dataset.kind = fileIcon(entry.name);
           row.textContent = entry.name;
           if (entry.path === selected) {
             row.classList.add('selected');
             selectedRow = row;
           }
-          row.onclick = () => openFile(entry);
+          row.onclick = event => {
+            if(event.button!==0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)return;
+            event.preventDefault();
+            openFile(entry);
+          };
           continue;
         }
 
@@ -128,6 +144,7 @@ export function createFileTree({ root, search, refresh, collapse, openFolder, fo
         if (expanded.has(entry.path)) folders.push([entry.path, children]);
         row.onclick = event => {
           if (event.detail > 1) return;
+          revealGeneration++;
           const isOpen = !expanded.has(entry.path);
           setExpanded(isOpen);
           if (isOpen) {
@@ -143,6 +160,7 @@ export function createFileTree({ root, search, refresh, collapse, openFolder, fo
         const more = document.createElement('button');
         more.textContent = '显示更多（还有 ' + (rows.length - count) + ' 项）';
         more.onclick = () => {
+          revealGeneration++;
           more.remove();
           limits.set(path, count + pageSize);
           appendRows(count + pageSize);
@@ -162,15 +180,53 @@ export function createFileTree({ root, search, refresh, collapse, openFolder, fo
     selectedRow = null;
     openDirectory(workspace, contents, 0);
   }
-  search.oninput = () => { limits.clear(); redraw(); };
-  collapse.onclick = () => { expanded.clear(); limits.clear(); redraw(); };
-  refresh.onclick = () => { cache.clear(); requests.clear(); redraw(); };
+  search.oninput = () => { revealGeneration++; limits.clear(); redraw(); };
+  collapse.onclick = () => { revealGeneration++; expanded.clear(); limits.clear(); redraw(); };
+  refresh.onclick = () => { revealGeneration++; cache.clear(); requests.clear(); redraw(); };
   redraw();
 
-  return function select(path) {
+  function select(path) {
+    revealGeneration++;
     selectedRow?.classList.remove('selected');
     selected = path;
-    selectedRow = path == null ? null : root.querySelector('button[title=' + CSS.escape(path) + ']');
+    selectedRow = path == null ? null : root.querySelector('a[title=' + CSS.escape(path) + ']');
     selectedRow?.classList.add('selected');
-  };
+  }
+
+  function cancelPending() {
+    folderGeneration++;
+    revealGeneration++;
+  }
+
+  async function reveal(path) {
+    select(path);
+    const id=revealGeneration, folderId=folderGeneration, base=workspace;
+    if(typeof path!=='string' || !path || path===base || (base && !path.startsWith(base+'/')))return false;
+    const current=()=>id===revealGeneration && folderId===folderGeneration && base===workspace;
+    const parts=(base ? path.slice(base.length+1) : path).split('/');
+    const ancestors=[], pages=[];
+    let directory=base;
+    // Fetch ancestors first and only reveal once the entire selection is current.
+    for(let depth=0;depth<parts.length;depth++) {
+      let entries;
+      try {entries=cache.get(directory) ?? await list(directory);}
+      catch(error){if(!current())return false;throw error;}
+      if(!current())return false;
+      const target=directory ? directory+'/'+parts[depth] : parts[depth];
+      const index=entries.findIndex(entry=>entry.path===target);
+      if(index<0 || entries[index].directory!==(depth<parts.length-1))throw Error('文件不存在或不可访问：'+path);
+      pages.push([directory,Math.max(limits.get(directory)||pageSize,Math.ceil((index+1)/pageSize)*pageSize)]);
+      if(depth<parts.length-1){ancestors.push(target);directory=target;}
+    }
+    if(!current())return false;
+    search.value='';
+    for(const path of ancestors)expanded.add(path);
+    for(const [path,limit] of pages)limits.set(path,limit);
+    redraw();
+    selectedRow?.scrollIntoView({block:'nearest',inline:'nearest'});
+    return true;
+  }
+
+  return {select, getWorkspace:()=>workspace, changeFolder, reveal, cancelPending};
 }
+

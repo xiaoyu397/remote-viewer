@@ -22,6 +22,8 @@ jobs:
           cache: npm
       - name: Build distribution
         run: scripts/package-release.sh "$RUNNER_TEMP/assets"
+      - name: Test file preview links in Chromium
+        run: RV_TEST_DIST=dist node --test tests/file-links.test.mjs tests/file-navigation.test.mjs
       - name: Test extracted distribution
         shell: bash
         run: |
@@ -53,3 +55,4 @@ jobs:
           fi
           gh release upload "$tag" "$assets/remote-viewer.tar.gz" "$assets/remote-viewer.tar.gz.sha256" --clobber
           gh release edit "$tag" --draft=false --latest
+

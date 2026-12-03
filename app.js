@@ -3,21 +3,107 @@ import {showModel, closeModel, setModelsVisible} from './models.js';
 import { showCheckpoint } from './checkpoint-view.js';
 import { createFileTree } from './file-tree.js';
 import { setupSidebar } from './sidebar.js';
+import { readFileLocation, filePreviewURL, copyPreviewLink } from './file-links.js';
 setupSidebar();
 const $=id=>document.getElementById(id), status=s=>$('status').textContent=s;
 const gs=/\.(ply|splat|ksplat|spz|sog)$/i, img=/\.(jpg|jpeg|jfif|png|webp|bmp|gif|avif|ico|svg|tiff?|heic|heif)$/i, video=/\.(mp4|webm|ogv|mov|m4v|mkv|avi)$/i, audio=/\.(mp3|wav|ogg|flac|m4a)$/i, text=/\.(txt|json|jsonl|csv|tsv|log|py|js|ts|jsx|tsx|html|css|xml|yaml|yml|toml|ini|cfg|conf|sh|bash|cpp|c|h|hpp|rs|go|java|sql|obj|mtl|ipynb)$/i;
 const markdown=/\.(?:md|markdown)$/i;
 const url=e=>'/model/'+e.path.split('/').map(encodeURIComponent).join('/');
-let tabs=[], active=null, generation=0;
-const selectFile = createFileTree({
+const pageTitle=document.title;
+let tabs=[], active=null, activePano=false, generation=0, routeEpoch=0;
+let checkpointRequest, routeRequest;
+const fileTree = createFileTree({
   root: $('files'), search: $('search'), refresh: $('refresh'), collapse: $('collapse'),
   openFolder: $('open-folder'), folderLocation: $('folder-location'), notify: status,
-  openFile: open, fileIcon: name => gs.test(name) ? 'model' : img.test(name) ? 'image' : video.test(name) ? 'video' : 'file'
+  openFile: open, fileIcon: name => gs.test(name) ? 'model' : img.test(name) ? 'image' : video.test(name) ? 'video' : 'file',
+  fileHref: (entry, folder) => filePreviewURL(location.href, {file:entry.path, folder}),
+  copyLink: (entry, folder) => copyPreviewLink(filePreviewURL(location.href, {file:entry.path, folder}), status),
+  onWorkspaceChange: () => {cancelRoute(); syncLocation();}
 });
-function drawTabs(){$('tabs').replaceChildren();for(const e of tabs){const b=document.createElement('button');b.className=active?.path===e.path?'active':'';b.textContent=e.name+'  ';b.onclick=()=>open(e);const x=document.createElement('span');x.textContent='×';x.title='关闭';x.style.padding='4px';x.onclick=ev=>{ev.stopPropagation();closeModel(e.path);tabs=tabs.filter(t=>t.path!==e.path);if(active?.path===e.path){if(tabs.length)open((gs.test(e.name) && tabs.findLast(t=>gs.test(t.name))) || tabs.at(-1));else reset();}drawTabs();};b.append(x);$('tabs').append(b);}}
-let checkpointRequest;
-function reset(){checkpointRequest?.abort();generation++;active=null;hideMarkdownControl();setModelsVisible(false);$('view').hidden=true;$('preview').hidden=false;$('preview').textContent='从左侧目录选择文件';$('filename').textContent='文件预览';$('pano').hidden=$('download').hidden=true;status('就绪');selectFile(null);}
-async function open(e,pano=false){checkpointRequest?.abort();const id=++generation;hideMarkdownControl();active=e;if(!tabs.some(t=>t.path===e.path))tabs.push(e);drawTabs();selectFile(e.path);if(!gs.test(e.name))setModelsVisible(false);$('filename').textContent=e.path;$('download').hidden=false;$('pano').hidden=!img.test(e.name);$('pano').textContent=pano?'普通图片':'360° 全景';$('pano').onclick=()=>open(e,!pano);$('download').onclick=()=>{const a=document.createElement('a');a.href=url(e);a.download=e.name;a.click();};const isGS=gs.test(e.name);$('view').hidden=!isGS;const p=$('preview');p.hidden=isGS;p.replaceChildren();status(e.name);
+
+function cancelRoute() {
+  routeEpoch++;
+  routeRequest?.abort();
+  routeRequest=null;
+  fileTree.cancelPending();
+}
+
+function syncLocation(navigation='push') {
+  if(navigation==='none')return;
+  const href=filePreviewURL(location.href, {file:active?.path, folder:fileTree.getWorkspace(), pano:activePano});
+  if(href!==location.href)history[navigation==='replace'?'replaceState':'pushState'](null,'',href);
+}
+
+function drawTabs() {
+  $('tabs').replaceChildren();
+  for(const e of tabs) {
+    const b=document.createElement('button');
+    b.className=active?.path===e.path?'active':'';
+    b.textContent=e.name+'  ';
+    b.onclick=()=>open(e);
+    const x=document.createElement('span');
+    x.textContent='×'; x.title='关闭'; x.style.padding='4px';
+    x.onclick=ev=>{
+      ev.stopPropagation();
+      closeModel(e.path);
+      tabs=tabs.filter(t=>t.path!==e.path);
+      if(active?.path===e.path) {
+        if(tabs.length)open((gs.test(e.name) && tabs.findLast(t=>gs.test(t.name))) || tabs.at(-1));
+        else reset();
+      }
+      drawTabs();
+    };
+    b.append(x);
+    $('tabs').append(b);
+  }
+}
+
+function reset({navigation='push'}={}) {
+  if(navigation!=='none')cancelRoute();
+  checkpointRequest?.abort();
+  generation++;
+  active=null; activePano=false;
+  hideMarkdownControl();
+  setModelsVisible(false);
+  $('view').hidden=true;
+  $('preview').hidden=false;
+  $('preview').textContent='从左侧目录选择文件';
+  $('filename').textContent='文件预览';
+  $('pano').hidden=$('download').hidden=$('copy-link').hidden=true;
+  document.title=pageTitle;
+  status('就绪');
+  fileTree.select(null);
+  drawTabs();
+  syncLocation(navigation);
+}
+
+async function open(e,pano=false,{navigation='push'}={}) {
+  if(navigation!=='none')cancelRoute();
+  checkpointRequest?.abort();
+  const id=++generation;
+  hideMarkdownControl();
+  active=e;
+  pano=activePano=Boolean(pano && img.test(e.name));
+  if(!tabs.some(t=>t.path===e.path))tabs.push(e);
+  drawTabs();
+  fileTree.select(e.path);
+  if(!gs.test(e.name))setModelsVisible(false);
+  document.title=e.name+' · Remote Viewer';
+  $('filename').textContent=e.path;
+  $('download').hidden=$('copy-link').hidden=false;
+  $('pano').hidden=!img.test(e.name);
+  $('pano').textContent=pano?'普通图片':'360° 全景';
+  $('pano').onclick=()=>open(e,!pano);
+  $('copy-link').onclick=()=>copyPreviewLink(filePreviewURL(location.href, {
+    file:e.path, folder:fileTree.getWorkspace(), pano
+  }), status);
+  $('download').onclick=()=>{const a=document.createElement('a');a.href=url(e);a.download=e.name;a.click();};
+  syncLocation(navigation);
+  const isGS=gs.test(e.name);
+  $('view').hidden=!isGS;
+  const p=$('preview');
+  p.hidden=isGS; p.replaceChildren();
+  status(e.name);
 try{
   if (/\.(pt|pth)$/i.test(e.name)) {
     checkpointRequest = new AbortController();
@@ -106,3 +192,45 @@ function showVideo(e,p,id){
  v.onerror=()=>{if(id!==generation)return;if(mode==='native')convert();else if(mode==='compat'){info.textContent='转码后仍无法播放';status('请检查浏览器或网络');}};
  original.onclick=native;compat.onclick=convert;native();
 }
+
+async function restoreLocation() {
+  cancelRoute();
+  const epoch=routeEpoch;
+  const request=new AbortController();
+  routeRequest=request;
+  reset({navigation:'none'});
+  try {
+    const state=readFileLocation(location.href);
+    if(state.file)status('正在打开文件链接…');
+    const folder=await fileTree.changeFolder(state.folder, {notifyChange:false});
+    if(epoch!==routeEpoch || folder===null)return;
+    if(!state.file) {
+      syncLocation('replace');
+      return;
+    }
+    const parent=state.file.split('/').slice(0,-1).join('/');
+    const response=await fetch('/api/list?'+new URLSearchParams({path:parent,sizes:'0'}), {signal:request.signal});
+    const listing=await response.json();
+    if(epoch!==routeEpoch)return;
+    if(!response.ok)throw Error(listing.error || 'HTTP '+response.status);
+    const file=listing.items.find(entry=>!entry.directory && entry.path===state.file);
+    if(!file)throw Error('文件不存在或不可访问：'+state.file);
+    // Start the preview and reveal its row without leaving the main layout.
+    const opening=open(file,state.pano,{navigation:'none'});
+    await Promise.all([opening,fileTree.reveal(file.path)]);
+    if(epoch===routeEpoch)syncLocation('replace');
+  } catch(error) {
+    if(epoch!==routeEpoch || request.signal.aborted)return;
+    fileTree.cancelPending();
+    reset({navigation:'none'});
+    $('preview').textContent='无法打开此文件链接，请从左侧目录重新选择文件。';
+    status('打开链接失败：'+error.message);
+  } finally {
+    if(routeRequest===request)routeRequest=null;
+  }
+}
+
+window.addEventListener('popstate',()=>{void restoreLocation();});
+const initialQuery=new URLSearchParams(location.search);
+if(['file','folder','pano'].some(key=>initialQuery.has(key)))void restoreLocation();
+
