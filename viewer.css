@@ -141,3 +141,48 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .folder-picker form {display:flex;gap:8px;}.folder-picker input {flex:1;min-width:0;padding:6px;background:var(--bg);border:1px solid var(--border);border-radius:5px;}
 .folder-choices {max-height:40vh;overflow:auto;margin:8px 0;border:1px solid var(--border);}
 
+.archive-view { width: 100%; height: 100%; min-height: 0; align-self: stretch; display: flex; flex-direction: column; container-type: inline-size; }
+.archive-toolbar { display: flex; align-items: center; gap: 12px; padding: 12px 16px 4px; }
+.archive-toolbar strong { flex: 1; }
+.archive-summary { margin: 0; padding: 4px 16px 12px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.archive-layout { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(220px, .9fr) minmax(0, 1.1fr); border-top: 1px solid var(--border); }
+.archive-browser { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border-right: 1px solid var(--border); }
+.archive-search { margin: 12px 12px 4px; min-width: 0; padding: 6px 8px; color: var(--fg); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
+.archive-breadcrumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px 10px; overflow-wrap: anywhere; }
+.archive-breadcrumbs button { max-width: 100%; padding: 2px 4px; border: 0; background: transparent; color: var(--accent); font-size: 12px; overflow-wrap: anywhere; }
+.archive-breadcrumbs button:hover { background: var(--hover); }
+.archive-breadcrumbs span { color: var(--muted); font-size: 12px; }
+.archive-count { margin: 0; padding: 2px 12px 8px; color: var(--muted); font-size: 12px; }
+.archive-list { flex: 1; min-height: 0; overflow: auto; }
+.archive-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; }
+.archive-table th { position: sticky; top: 0; background: var(--subtle); z-index: 1; font-weight: 600; }
+.archive-table th, .archive-table td { padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.archive-table th:first-child { width: 100%; }
+.archive-table td:not(:first-child), .archive-table th:not(:first-child) { white-space: nowrap; }
+.archive-table tr.selected { background: var(--selected); }
+.archive-table button { max-width: 100%; padding: 1px 3px; text-align: left; border: 0; border-radius: 3px; background: transparent; font: inherit; color: var(--fg); overflow-wrap: anywhere; }
+.archive-table button:hover { background: var(--hover); color: var(--accent); }
+.archive-table .archive-folder { color: var(--accent); font-weight: 600; }
+.archive-folder::before { content: ''; display: inline-block; width: 12px; height: 12px; margin-right: 5px; vertical-align: -1px; background: currentColor; mask: url('@primer/octicons/build/svg/file-directory-fill-16.svg') center / contain no-repeat; }
+.archive-path, .archive-blocked { display: block; color: var(--muted); overflow-wrap: anywhere; font-size: 11px; }
+.archive-blocked { margin-top: 3px; }
+.archive-more { margin: 10px; }
+.archive-detail { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+.archive-detail-toolbar { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 8px; padding: 12px 14px 4px; }
+.archive-filename { flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+.archive-download { font-size: 12px; white-space: nowrap; }
+.archive-download:disabled { cursor: default; opacity: .6; }
+.archive-file-info { margin: 0; padding: 4px 14px 10px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.archive-preview { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; }
+.archive-preview pre { align-self: stretch; min-height: 100%; margin: 0; padding: 12px 14px; font: 12px/1.65 ui-monospace, monospace; white-space: pre; tab-size: 4; }
+.archive-preview img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+.archive-message { margin: 0; padding: 16px; align-self: stretch; color: var(--muted); overflow-wrap: anywhere; }
+.archive-retry { margin: 12px; align-self: flex-start; }
+@container (max-width: 640px) {
+  .archive-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(160px, .9fr) minmax(180px, 1.1fr); }
+  .archive-browser { border-right: 0; border-bottom: 1px solid var(--border); }
+  .archive-toolbar { padding-inline: 10px; }
+  .archive-summary { padding-inline: 10px; }
+}
+#files a[data-kind=archive]::before { --glyph: url('@primer/octicons/build/svg/package-16.svg'); }
+

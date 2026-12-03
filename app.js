@@ -1,6 +1,7 @@
 import './update-ui.js';
 import {showModel, closeModel, setModelsVisible} from './models.js';
 import { showCheckpoint } from './checkpoint-view.js';
+import { isArchive, showArchive } from './archive-view.js';
 import { createFileTree } from './file-tree.js';
 import { setupSidebar } from './sidebar.js';
 import { readFileLocation, filePreviewURL, copyPreviewLink } from './file-links.js';
@@ -11,11 +12,11 @@ const markdown=/\.(?:md|markdown)$/i;
 const url=e=>'/model/'+e.path.split('/').map(encodeURIComponent).join('/');
 const pageTitle=document.title;
 let tabs=[], active=null, activePano=false, generation=0, routeEpoch=0;
-let checkpointRequest, routeRequest;
+let previewRequest, routeRequest;
 const fileTree = createFileTree({
   root: $('files'), search: $('search'), refresh: $('refresh'), collapse: $('collapse'),
   openFolder: $('open-folder'), folderLocation: $('folder-location'), notify: status,
-  openFile: open, fileIcon: name => gs.test(name) ? 'model' : img.test(name) ? 'image' : video.test(name) ? 'video' : 'file',
+  openFile: open, fileIcon: name => gs.test(name) ? 'model' : isArchive(name) ? 'archive' : img.test(name) ? 'image' : video.test(name) ? 'video' : 'file',
   fileHref: (entry, folder) => filePreviewURL(location.href, {file:entry.path, folder}),
   copyLink: (entry, folder) => copyPreviewLink(filePreviewURL(location.href, {file:entry.path, folder}), status),
   onWorkspaceChange: () => {cancelRoute(); syncLocation();}
@@ -60,7 +61,7 @@ function drawTabs() {
 
 function reset({navigation='push'}={}) {
   if(navigation!=='none')cancelRoute();
-  checkpointRequest?.abort();
+  previewRequest?.abort();
   generation++;
   active=null; activePano=false;
   hideMarkdownControl();
@@ -79,7 +80,7 @@ function reset({navigation='push'}={}) {
 
 async function open(e,pano=false,{navigation='push'}={}) {
   if(navigation!=='none')cancelRoute();
-  checkpointRequest?.abort();
+  previewRequest?.abort();
   const id=++generation;
   hideMarkdownControl();
   active=e;
@@ -106,8 +107,13 @@ async function open(e,pano=false,{navigation='push'}={}) {
   status(e.name);
 try{
   if (/\.(pt|pth)$/i.test(e.name)) {
-    checkpointRequest = new AbortController();
-    await showCheckpoint(e, p, checkpointRequest.signal);
+    previewRequest = new AbortController();
+    await showCheckpoint(e, p, previewRequest.signal);
+    return;
+  }
+  if (isArchive(e.name)) {
+    previewRequest = new AbortController();
+    await showArchive(e, p, previewRequest.signal);
     return;
   }
   const isText = markdown.test(e.name) || text.test(e.name) || !e.name.includes('.');
