@@ -2,15 +2,16 @@ name: Publish ready-to-run package
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
-  group: portable-release
+  group: portable-release-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: false
 
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -42,9 +43,12 @@ jobs:
           curl -fsS http://127.0.0.1:18273/pano.html -o pano.html
       - name: Test archive preview API and browser
         run: RV_TEST_BUNDLE="$RUNNER_TEMP/remote-viewer" node --test tests/archive.test.mjs tests/archive-ui.test.mjs
+      - name: Test Markdown editing API and browser
+        run: RV_TEST_BUNDLE="$RUNNER_TEMP/remote-viewer" node --test tests/markdown-edit.test.mjs tests/markdown-editor-ui.test.mjs
       - name: Test in-app upgrade and rollback
         run: RV_TEST_BUNDLE="$RUNNER_TEMP/remote-viewer" node --test tests/portable-update.test.mjs
       - name: Publish GitHub Release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
