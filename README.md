@@ -15,6 +15,7 @@
 - **360° Panorama** — 支持等距柱状投影全景图，可在普通图片与全景模式之间切换。
 - **Media Preview** — 支持图片、视频、音频在线预览；视频提供 FFmpeg 兼容转码及缓存。
 - **Text Preview** — 支持代码、配置文件、日志等 UTF-8 文本的只读预览。
+- **Tensor Preview** — 支持 `.torch`、`.pt`、`.pth` 检查点，浏览嵌套结构、筛选张量、选择多维切片，并在数值表格与二维热力图之间切换。
 - **Archive Preview** — 支持 ZIP 和常见 TAR 压缩包，浏览包内目录、搜索文件、预览文本和图片，以及下载单个文件。
 - **Markdown Preview** — 打开 `.md` 或 `.markdown` 文件后，勾选文件栏的 **渲染 Markdown** 查看 GitHub 风格的标题、表格、任务列表和代码高亮，取消勾选即可查看原文。支持 README 中的居中 HTML 标题、图片和内嵌视频，媒体相对路径按文档所在目录解析。
 - **Markdown Editor** — 点击 **编辑 Markdown** 进入类似文档应用的所见即所得编辑界面，支持 `/` 插入菜单、选中文字后的格式工具栏、标题、列表、待办、表格、代码和链接。可切换源码模式，并将 Markdown 保存回服务器原文件。
@@ -30,7 +31,7 @@
 | Panoramas | 浏览器可解码的图片 | 推荐 2:1 等距柱状投影 |
 | Video | MP4, WebM, OGV, MOV, M4V, MKV, AVI | 原生播放或 FFmpeg 兼容转码 |
 | Audio | MP3, WAV, OGG, FLAC, M4A | 依赖浏览器解码能力 |
-| PyTorch 检查点 | PT, PTH | 张量、state_dict 或嵌套训练检查点；按名称筛选张量，查看形状、类型和元素数 |
+| PyTorch 检查点 | TORCH, PT, PTH | 结构树、张量元信息、数值切片、二维热力图；需要可选的 Python/PyTorch 环境 |
 | 压缩包 | ZIP, TAR, TAR.GZ, TGZ, TAR.BZ2, TBZ2, TAR.XZ, TXZ | 包内目录、文本和图片预览，单文件下载；需要 Python 3 标准库 |
 | Text | TXT, JSON, JSONL, CSV, LOG, Markdown, Python, JavaScript, YAML, XML, Shell, C/C++ 等 | UTF-8，默认预览前 2 MiB |
 
@@ -54,15 +55,40 @@ node remote-viewer/server.mjs --root /data --port 8080
 - 支持 WebGL2 的现代浏览器，建议启用硬件加速。
 - FFmpeg（可选，用于兼容视频播放），需要包含 libx264 和 AAC 编码器。
 
-### 检查点参数预览
+### PyTorch 张量预览
 
-服务器上的 `python3` 需要安装 PyTorch 2.6 或更高版本（CPU 版即可）。若训练环境已有 PyTorch，可在启动 Remote Viewer 时指定其解释器：
+此功能复用服务器上的 Python/PyTorch 环境，不会给 Remote Viewer 的 npm 安装或发布包增加 PyTorch 依赖。需要 PyTorch 2.6 或更高版本，CPU 版即可，不需要 CUDA 或服务器 GPU。默认使用 `python3`；若训练环境已有 PyTorch，可指定其解释器：
 
 ```bash
 CHECKPOINT_PYTHON=/path/to/venv/bin/python npm start -- --root /data
 ```
 
-点击 `.pt` 或 `.pth` 即可查看张量表。嵌套检查点使用完整路径显示模型权重、缓冲区和优化器张量。预览使用 `weights_only=True` 和 `FakeTensorMode`，浏览器仅接收元数据。每个文件最多列出前 10,000 个张量。包含自定义 Python 对象的检查点可能需要先导出模型的 `state_dict`。
+使用预编译包时，同样可以指定解释器：
+
+```bash
+CHECKPOINT_PYTHON=/path/to/venv/bin/python node remote-viewer/server.mjs --root /data --port 8080
+```
+
+打开 `.torch`、`.pt` 或 `.pth` 后：
+
+1. 展开字典、列表和元组，查看模型权重、优化器状态及其他字段。也可以按名称筛选张量。
+2. 选择张量，查看形状、数据类型和元素数量。文件打开时只读取元信息，不会自动加载全部张量数值。
+3. 指定行轴、列轴以及其他维度的索引，设置起始行列和窗口大小，点击 **读取切片**。
+4. 在 **数值表格** 与 **热力图** 之间切换。统计信息只针对本次显示的切片；热力图按当前切片的有限数值范围着色。
+
+标量和一维张量也可以查看；超过 JavaScript 安全整数范围的整数以字符串传输，保留表格中的精确值。`NaN` 和正负无穷会单独标记。二维数组的含义由原项目决定，预览器不会仅凭形状把它认定为图片或点云。
+
+预览限制：
+
+- 结构树最多显示 10,000 个节点、32 层嵌套；超出时显示截断提示。
+- 单次切片最多 4,096 个元素，每个显示维度最多 128 个；可以更改起点继续查看。
+- 现代 `torch.save` 文件的数值读取使用 CPU 内存映射，按所选窗口访问数据。旧格式仅在文件不超过 64 MiB 时允许读取数值。
+- 同时最多执行两个读取任务，每个任务最多 60 秒；切换文件或张量会取消旧请求。
+- 文件在预览期间被训练程序覆盖时，切片请求会提示重新读取文件，避免把旧字段对应到新数据。
+
+支持 `torch.save` 保存的普通张量、`state_dict` 和包含基础类型的嵌套检查点。复数等不支持数值视图的张量只显示元信息。部分稀疏或量化检查点因 PyTorch 的元信息加载限制，整个文件可能无法预览；不会为此绕过 PyTorch 校验。完整模型、自定义 Python 对象、TorchScript 和损坏文件也不保证兼容。可先在原项目的可信环境中导出普通张量或 `state_dict`。
+
+读取始终使用 `weights_only=True`，不会自动切换为不受限的反序列化，也不会运行模型推理。元信息读取使用 `FakeTensorMode`；数值读取使用独立进程并限制返回规模。`weights_only=True` 不能保证任意不可信文件都安全，仍应只浏览可信来源的检查点。
 
 ### 从源码构建
 

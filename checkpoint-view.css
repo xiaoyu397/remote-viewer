@@ -1,0 +1,68 @@
+.tensor-preview { width: 100%; height: 100%; min-height: 0; align-self: stretch; display: flex; flex-direction: column; container-type: inline-size; }
+.tensor-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 14px 4px; }
+.tensor-toolbar strong { flex: 1; }
+.tensor-summary { margin: 0; padding: 4px 14px 12px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.tensor-layout { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(200px, .85fr) minmax(0, 1.85fr); border-top: 1px solid var(--border); }
+.tensor-browser { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-right: 1px solid var(--border); }
+.tensor-search { min-width: 0; margin: 10px 10px 4px; padding: 6px 8px; color: var(--fg); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
+.tensor-count { margin: 0; padding: 3px 10px 8px; color: var(--muted); font-size: 11px; }
+.tensor-tree { flex: 1; min-height: 0; overflow: auto; padding: 0 6px 12px; font-size: 12px; }
+.tensor-group { min-width: 0; }
+.tensor-group > summary { cursor: pointer; padding: 6px 4px; border-radius: 4px; overflow-wrap: anywhere; }
+.tensor-group > summary:hover { background: var(--hover); }
+.tensor-group > summary::marker { color: var(--muted); }
+.tensor-node-kind { display: inline-block; padding: 0 5px; margin-left: 5px; border-radius: 4px; background: var(--subtle); color: var(--muted); font: 10px ui-monospace, monospace; }
+.tensor-children { padding-left: 10px; border-left: 1px solid var(--border); margin-left: 6px; }
+.tensor-node-button { display: block; width: 100%; padding: 6px 8px; border: 0; border-radius: 4px; text-align: left; background: transparent; font: inherit; font-weight: 400; }
+.tensor-node-button.selected { background: var(--selected); box-shadow: inset 2px 0 var(--accent); }
+.tensor-node-name { overflow-wrap: anywhere; }
+.tensor-node-meta { display: block; margin-top: 2px; font: 10px/1.5 ui-monospace, monospace; color: var(--muted); overflow-wrap: anywhere; }
+.tensor-leaf { display: flex; flex-wrap: wrap; gap: 3px 8px; padding: 6px 8px; overflow-wrap: anywhere; }
+.tensor-scalar { color: var(--muted); font-family: ui-monospace, monospace; white-space: pre-wrap; }
+.tensor-tree-empty { padding: 4px 8px; margin: 0; color: var(--muted); }
+.tensor-more { margin: 8px 4px; font-size: 12px; }
+.tensor-detail { min-width: 0; min-height: 0; overflow: auto; padding: 12px 14px 16px; }
+.tensor-name { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.tensor-metadata { margin: 4px 0 12px; font: 12px/1.6 ui-monospace, monospace; color: var(--muted); overflow-wrap: anywhere; }
+.tensor-slice-form { margin: 0 0 10px; }
+.tensor-slice-form fieldset { min-width: 0; margin: 0; padding: 10px; border: 1px solid var(--border); border-radius: 6px; }
+.tensor-slice-form legend { padding: 0 5px; color: var(--muted); font-size: 12px; }
+.tensor-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.tensor-fixed-fields { padding-top: 8px; border-top: 1px solid var(--border); }
+.tensor-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; color: var(--muted); font-size: 11px; }
+.tensor-field :is(input, select) { width: 100%; min-width: 0; margin: 0; padding: 5px 6px; color: var(--fg); background: var(--bg); border: 1px solid var(--border); border-radius: 5px; font: inherit; font-size: 12px; }
+.tensor-preview :is(input, select, button):disabled { opacity: .55; cursor: default; }
+.tensor-form-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.tensor-read { color: var(--accent); border-color: var(--accent); background: var(--bg); }
+.tensor-hint { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; }
+.tensor-message { margin: 10px 0; color: var(--muted); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.tensor-message:empty { display: none; }
+.tensor-result { min-width: 0; }
+.tensor-stats { margin: 10px 0; color: var(--muted); font-size: 11px; line-height: 1.7; overflow-wrap: anywhere; }
+.tensor-switches { display: inline-flex; gap: 2px; padding: 2px; margin-bottom: 8px; border: 1px solid var(--border); border-radius: 6px; }
+.tensor-switches button { border: 0; background: transparent; font-size: 12px; }
+.tensor-switches button[aria-pressed=true] { color: var(--accent); background: var(--selected); }
+.tensor-content { min-width: 0; max-height: 55vh; overflow: auto; border: 1px solid var(--border); border-radius: 6px; }
+.tensor-value-table { width: 100%; border-collapse: separate; border-spacing: 0; font: 11px/1.6 ui-monospace, monospace; white-space: nowrap; text-align: right; }
+.tensor-value-table :is(th, td) { padding: 5px 9px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.tensor-value-table th { background: var(--subtle); color: var(--muted); font-weight: 500; }
+.tensor-value-table thead th { position: sticky; top: 0; z-index: 2; }
+.tensor-value-table tbody th { position: sticky; left: 0; z-index: 1; }
+.tensor-value-table thead th:first-child { left: 0; z-index: 3; }
+.tensor-value-table tr:last-child :is(th, td) { border-bottom: 0; }
+.tensor-value-table tr > :last-child { border-right: 0; }
+.tensor-heatmap { padding: 12px; }
+.tensor-heatmap-stage { min-width: 0; overflow: auto; }
+.tensor-heatmap canvas { display: block; max-width: 100%; image-rendering: pixelated; touch-action: auto; cursor: crosshair; border: 1px solid var(--border); }
+.tensor-heatmap-legend { display: flex; align-items: center; gap: 8px; max-width: 400px; margin: 10px 0 4px; font: 11px ui-monospace, monospace; color: var(--muted); }
+.tensor-heatmap-gradient { flex: 1; height: 9px; border-radius: 3px; background: linear-gradient(90deg, rgb(68,1,84), rgb(59,82,139), rgb(33,145,140), rgb(94,201,98), rgb(253,231,37)); }
+.tensor-cell-value { min-height: 18px; margin: 6px 0; font: 12px/1.6 ui-monospace, monospace; overflow-wrap: anywhere; }
+.tensor-content > .tensor-message { margin: 12px; }
+@container (max-width: 720px) {
+  .tensor-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(130px, .55fr) minmax(220px, 1.45fr); }
+  .tensor-browser { border-right: 0; border-bottom: 1px solid var(--border); }
+  .tensor-detail { padding: 10px; }
+  .tensor-toolbar { padding-inline: 10px; }
+  .tensor-summary { padding-inline: 10px; }
+  .tensor-content { max-height: 45vh; }
+}

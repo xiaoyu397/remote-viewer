@@ -136,7 +136,7 @@ async function open(e,pano=false,{navigation='push'}={}) {
   p.hidden=isGS; p.replaceChildren();
   status(e.name);
 try{
-  if (/\.(pt|pth)$/i.test(e.name)) {
+  if (/\.(torch|pt|pth)$/i.test(e.name)) {
     previewRequest = new AbortController();
     await showCheckpoint(e, p, previewRequest.signal);
     return;
