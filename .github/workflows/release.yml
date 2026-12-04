@@ -45,6 +45,15 @@ jobs:
         run: RV_TEST_BUNDLE="$RUNNER_TEMP/remote-viewer" node --test tests/archive.test.mjs tests/archive-ui.test.mjs
       - name: Test Markdown editing API and browser
         run: RV_TEST_BUNDLE="$RUNNER_TEMP/remote-viewer" node --test tests/markdown-edit.test.mjs tests/markdown-editor-ui.test.mjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install optional CPU PyTorch for preview tests
+        run: python -m pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+      - name: Test checkpoint structure, slices, and heatmaps
+        env:
+          CHECKPOINT_PYTHON: python
+        run: RV_TEST_BUNDLE="$RUNNER_TEMP/remote-viewer" node --test tests/checkpoint.test.mjs tests/checkpoint-ui.test.mjs
       - name: Test in-app upgrade and rollback
         run: RV_TEST_BUNDLE="$RUNNER_TEMP/remote-viewer" node --test tests/portable-update.test.mjs
       - name: Publish GitHub Release
