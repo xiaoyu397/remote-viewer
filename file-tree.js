@@ -10,8 +10,14 @@ export function createFileTree({ root, search, refresh, collapse, openFolder, fo
   let workspace = '', serverRoot = '';
   let folderGeneration=0, revealGeneration=0;
   let hiddenAllowed=null;
+  // Symlinks are a display filter; the server still validates every real path.
+  showHidden.checked=false;
+  showLinks.checked=true;
   for(const control of [showHidden,showLinks]) {
-    try {control.checked=localStorage.getItem('rv-'+control.id)==='1';}catch{}
+    try {
+      const saved=localStorage.getItem('rv-'+control.id);
+      if(saved!==null)control.checked=saved==='1';
+    }catch{}
   }
   const queryOptions=()=>({hidden:showHidden.checked?'1':'0',links:showLinks.checked?'1':'0'});
   function visibilityChanged() {
@@ -25,6 +31,11 @@ export function createFileTree({ root, search, refresh, collapse, openFolder, fo
     folderGeneration++; revealGeneration++; cache.clear(); requests.clear(); expanded.clear(); limits.clear(); redraw();
   }
   showHidden.onchange=showLinks.onchange=visibilityChanged;
+  function enableLinksForPreview() {
+    if(showLinks.checked)return;
+    showLinks.checked=true;
+    visibilityChanged();
+  }
   const menu=document.createElement('div');
   menu.className='file-context-menu'; menu.hidden=true; menu.setAttribute('role','menu'); document.body.append(menu);
   const closeMenu=()=>{menu.hidden=true;};
@@ -250,6 +261,6 @@ export function createFileTree({ root, search, refresh, collapse, openFolder, fo
     return true;
   }
 
-  return {select, getWorkspace:()=>workspace, changeFolder, reveal, cancelPending, fetchListing};
+  return {select, getWorkspace:()=>workspace, changeFolder, reveal, cancelPending, fetchListing, enableLinksForPreview};
 }
 
