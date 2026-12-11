@@ -1,6 +1,9 @@
 """Exercise the manager without downloading dependencies or touching a real service."""
 import json
 import os
+import runpy
+import signal
+from unittest.mock import patch
 from pathlib import Path
 import shutil
 import socket
@@ -30,11 +33,16 @@ class ManagerTest(unittest.TestCase):
             uv.write_text("#!/bin/sh\nexit 0\n")
             node = bin_dir / "node"
             node.write_text("""#!/usr/bin/env python3
-import sys
+import os, signal, sys
 from http.server import HTTPServer, BaseHTTPRequestHandler
 if '--version' in sys.argv:
     print('v24.0.0')
     sys.exit(0)
+if '-p' in sys.argv:
+    print(os.path.abspath(sys.argv[0]))
+    sys.exit(0)
+if os.environ.get('RV_TEST_STUBBORN') == '1':
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
 class Handler(BaseHTTPRequestHandler):
     def do_HEAD(self):
         self.send_response(200)
@@ -81,11 +89,72 @@ else:
                 self.assertEqual(json.loads((root / ".rv/process.json").read_text())["pid"], pid)
                 rv("restart")
                 self.assertNotEqual(json.loads((root / ".rv/process.json").read_text())["pid"], pid)
+                env["RV_TEST_STUBBORN"] = "1"
+                rv("restart")
+                stubborn = json.loads((root / ".rv/process.json").read_text())["pid"]
+                env.pop("RV_TEST_STUBBORN")
+                restarted = rv("restart")
+                self.assertIn("Graceful stop timed out", restarted.stdout)
+                self.assertNotEqual(json.loads((root / ".rv/process.json").read_text())["pid"], stubborn)
                 rv("stop")
                 self.assertFalse((root / ".rv/process.json").exists())
                 self.assertNotEqual(rv("status", ok=False).returncode, 0)
             finally:
                 rv("stop", ok=False)
+
+    def test_orphan_session_and_identity_guards(self):
+        manager = runpy.run_path(str(SOURCE))
+        g = manager["stop"].__globals__
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "process.json"
+            token = "test-orphan"
+            code = """import os, signal, time
+if os.fork():
+    time.sleep(.4)
+    os._exit(0)
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+print(os.getpid(), flush=True)
+while True:
+    time.sleep(1)
+"""
+            parent = subprocess.Popen([os.sys.executable, "-c", code],
+                                      env=dict(os.environ, RV_MANAGED_SESSION=token),
+                                      start_new_session=True, stdout=subprocess.PIPE, text=True)
+            try:
+                child = int(parent.stdout.readline())
+                info = manager["proc"](parent.pid)
+                self.assertIsNotNone(info)
+                record = {"pid": parent.pid, "start": info[3], "boot": manager["BOOT"],
+                          "config": {"root": tmp, "port": 12345}, "token": token}
+                parent.wait(timeout=5)
+                self.assertFalse(manager["owns"](record))
+                self.assertIn(child, manager["verified_group"](record))
+                with self.assertRaises(RuntimeError):
+                    manager["verified_group"]({**record, "token": "wrong-token"})
+                self.assertFalse(manager["group_members"]({**record, "boot": "wrong-boot"}))
+                state.write_text(json.dumps(record))
+                with patch.dict(g, {"PID": state, "TERM_WAIT": .2, "KILL_WAIT": 2.0}):
+                    manager["stop"]()
+                self.assertFalse(state.exists())
+                self.assertFalse(manager["group_alive"](record))
+            finally:
+                try:
+                    os.killpg(parent.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                parent.wait(timeout=5)
+                parent.stdout.close()
+
+    def test_legacy_orphan_recovery_and_reused_leader(self):
+        manager = runpy.run_path(str(SOURCE))
+        g = manager["verified_group"].__globals__
+        record = {"pid": 1234, "start": "10", "boot": manager["BOOT"],
+                  "config": {"root": "/", "port": 3011}}
+        with patch.dict(g, {"group_members": lambda r: {1235: "11"},
+                            "legacy_node": lambda pid, r: pid == 1235}):
+            self.assertEqual(manager["verified_group"](record), {1235: "11"})
+        with patch.dict(g, {"proc": lambda pid: ("S", pid, pid, "99")}):
+            self.assertFalse(manager["group_members"](record))
 
 
 if __name__ == "__main__":

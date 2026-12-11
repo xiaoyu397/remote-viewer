@@ -111,6 +111,8 @@ CHECKPOINT_PYTHON=/path/to/venv/bin/python node remote-viewer/server.mjs --root 
 
 使用反向代理的服务器可首次执行 `./rv start --root / --port 3011`，外部端口 3010 及认证代理不需要变动。不要公开裸 Viewer 端口；隐藏文件默认禁止读取。必要时可显式传入 `--allow-hidden` 或 `--no-allow-hidden`、`--no-server-gpu`；成功启动后保存设置。
 
+重启时先向经过身份校验的自有进程组发送 SIGTERM；10 秒后仍有残留则发送 SIGKILL 并再等待最多 5 秒。支持恢复旧 nodejs-wheel 包装器退出后残留的 Node 子进程。新版本直接启动实际 Node 可执行文件并记录会话标记，不按端口杀进程、不影响外部认证代理；身份无法验证时拒绝发送信号。
+
 脚本自动生成首次缺失的 uv.lock（后续使用 --locked），隔离项目 .venv，只有 npm 锁文件、Node 版本或安装状态变化时才重装 npm 依赖。更新会在独立目录构建前端，成功后停止自己管理的后台服务、切换构建结果并检查 HTTP 启动状态。配置、进程记录及日志位于 .rv/，不会提交到 Git。更新失败不会主动停止仍运行的旧后端，但依赖和源码可能已经改变；不是完整事务或自动版本回滚。服务不依赖当前终端，但机器重启后需要重新执行 start。日志命令按 Ctrl+C 仅退出日志查看。
 
 ### 使用 uv 管理源码运行环境（手动方式）
