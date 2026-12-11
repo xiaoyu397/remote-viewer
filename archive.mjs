@@ -11,7 +11,7 @@ const memberLimit = 32 * 1024 * 1024;
 const imageTypes = {'.png':'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg', '.jfif':'image/jpeg',
   '.gif':'image/gif', '.webp':'image/webp', '.bmp':'image/bmp', '.avif':'image/avif', '.ico':'image/x-icon'};
 
-export function installArchives(app, resolve, root) {
+export function installArchives(app, resolve, root, {allowHidden=false}={}) {
   let running = 0;
 
   async function handle(req, res, content) {
@@ -31,7 +31,7 @@ export function installArchives(app, resolve, root) {
       let file;
       try {
         file = await resolve(req.query.path);
-        if (path.relative(root, file).split(path.sep).some(part => part.startsWith('.')) ||
+        if ((!allowHidden && path.relative(root, file).split(path.sep).some(part => part.startsWith('.'))) ||
             !supported.test(file) || !(await stat(file)).isFile()) throw Error('Invalid archive');
       } catch {
         return res.status(400).json({error:'请选择根目录内的 ZIP、TAR、TAR.GZ、TAR.BZ2 或 TAR.XZ 压缩包。'});

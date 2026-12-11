@@ -1,15 +1,15 @@
-function checkPath(path, label) {
-  if (path && (path.includes('\0') || path.split('/').some(part => !part || part.startsWith('.')))) {
+function checkPath(path, label, allowHidden) {
+  if (path && (path.includes('\0') || path.split('/').some(part => !part || part==='.' || part==='..' || (!allowHidden && part.startsWith('.'))))) {
     throw Error(label + '必须是服务器根目录内的可见相对路径');
   }
   return path;
 }
 
-export function readFileLocation(href) {
+export function readFileLocation(href, {allowHidden=false}={}) {
   const query = new URL(href).searchParams;
   // URLSearchParams decodes once; a literal "%2F" in a filename stays literal.
-  const file = checkPath(query.get('file') || '', '文件路径') || null;
-  const folder = checkPath(query.get('folder') || '', '工作区路径');
+  const file = checkPath(query.get('file') || '', '文件路径',allowHidden) || null;
+  const folder = checkPath(query.get('folder') || '', '工作区路径',allowHidden);
   return {file, folder, pano: Boolean(file && query.get('pano') === '1')};
 }
 

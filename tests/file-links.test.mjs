@@ -31,3 +31,8 @@ test('invalid paths are rejected before creating file requests', () => {
     }
   }
 });
+
+test('explicit hidden path support never allows traversal',()=>{
+  assert.equal(readFileLocation('https://viewer.example/?file=.env',{allowHidden:true}).file,'.env');
+  assert.throws(()=>readFileLocation('https://viewer.example/?file=../x',{allowHidden:true}),/相对路径/);
+});

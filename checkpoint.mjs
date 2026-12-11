@@ -43,7 +43,7 @@ function sliceSelection(value) {
   return selection;
 }
 
-export function installCheckpoints(app, resolve, root) {
+export function installCheckpoints(app, resolve, root, {allowHidden=false}={}) {
   let running = 0;
 
   async function handle(req, res, mode) {
@@ -65,7 +65,7 @@ export function installCheckpoints(app, resolve, root) {
       try {
         file = await resolve(req.query.path);
         const relative = path.relative(root, file);
-        if (path.isAbsolute(relative) || relative.split(path.sep).some(part => part.startsWith('.')) ||
+        if (path.isAbsolute(relative) || (!allowHidden && relative.split(path.sep).some(part => part.startsWith('.'))) ||
             !supported.test(file) || !(await stat(file)).isFile()) throw Error('Invalid checkpoint');
       } catch {
         return res.status(400).json({error:'请选择根目录内可访问的 .torch、.pt 或 .pth 文件。'});

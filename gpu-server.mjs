@@ -12,7 +12,7 @@ function validView(view) {
     && Number.isFinite(view.far) && view.near>0 && view.far>view.near && typeof view.flipped==='boolean';
 }
 
-export function installGpu(app,{enabled,root,resolve,models,dist}) {
+export function installGpu(app,{enabled,root,resolve,models,dist,allowHidden=false}) {
   app.get('/api/gpu',(_req,res)=>res.json({enabled}));
   if (!enabled) return;
   const sessions=new Map();
@@ -57,7 +57,7 @@ export function installGpu(app,{enabled,root,resolve,models,dist}) {
     try {
       const file=await resolve(req.body?.path);
       relative=path.relative(root,file);
-      if (relative.split(path.sep).some(part=>part.startsWith('.')) ||
+      if ((!allowHidden && relative.split(path.sep).some(part=>part.startsWith('.'))) ||
           !/\.(ply|splat|ksplat|spz|sog)$/i.test(relative) || !(await fs.stat(file)).isFile()) throw Error();
     } catch {return res.status(400).json({error:'无效的模型文件'});}
     if (sessions.size>=4) return res.status(429).json({error:'服务器的四个模型视窗均在使用中'});

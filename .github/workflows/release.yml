@@ -24,7 +24,7 @@ jobs:
       - name: Build distribution
         run: scripts/package-release.sh "$RUNNER_TEMP/assets"
       - name: Test file preview links in Chromium
-        run: RV_TEST_DIST=dist node --test tests/file-links.test.mjs tests/file-navigation.test.mjs
+        run: RV_TEST_DIST=dist node --test tests/file-browser.test.mjs tests/file-links.test.mjs tests/file-navigation.test.mjs
       - name: Test extracted distribution
         shell: bash
         run: |

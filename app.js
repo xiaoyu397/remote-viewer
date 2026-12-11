@@ -18,7 +18,7 @@ let currentLocation=location.href, restoringHistory=false;
 history.replaceState({...history.state,rvPosition:historyPosition},'',location.href);
 const fileTree = createFileTree({
   root: $('files'), search: $('search'), refresh: $('refresh'), collapse: $('collapse'),
-  openFolder: $('open-folder'), folderLocation: $('folder-location'), notify: status,
+  openFolder: $('open-folder'), folderLocation: $('folder-location'), showHidden:$('show-hidden'), showLinks:$('show-links'), notify: status,
   openFile: open, fileIcon: name => gs.test(name) ? 'model' : isArchive(name) ? 'archive' : img.test(name) ? 'image' : video.test(name) ? 'video' : 'file',
   fileHref: (entry, folder) => filePreviewURL(location.href, {file:entry.path, folder}),
   copyLink: (entry, folder) => copyPreviewLink(filePreviewURL(location.href, {file:entry.path, folder}), status),
@@ -146,7 +146,7 @@ try{
     await showArchive(e, p, previewRequest.signal);
     return;
   }
-  const isText = markdown.test(e.name) || text.test(e.name) || !e.name.includes('.');
+  const isText = markdown.test(e.name) || text.test(e.name) || !e.name.includes('.') || (e.name.startsWith('.') && !e.name.slice(1).includes('.'));
   const showSize = () => status(e.name+' · '+(e.size/1048576).toFixed(2)+' MB');
   if (e.size != null) showSize();
   else if (!isText && !isGS) {
@@ -218,7 +218,7 @@ function showText(file, preview, source) {
     $('markdown-control').hidden = false;
     toggle.onchange = drawText;
     const edit=$('markdown-edit');
-    edit.hidden=false;
+    edit.hidden=Boolean(file.readOnly);
     edit.onclick=async()=>{
       if(markdownSession || edit.disabled)return;
       edit.disabled=true;
@@ -269,7 +269,7 @@ async function restoreLocation() {
   routeRequest=request;
   reset({navigation:'none'});
   try {
-    const state=readFileLocation(location.href);
+    const state=readFileLocation(location.href,{allowHidden:true});
     if(state.file)status('正在打开文件链接…');
     const folder=await fileTree.changeFolder(state.folder, {notifyChange:false});
     if(epoch!==routeEpoch || folder===null)return;
@@ -278,11 +278,9 @@ async function restoreLocation() {
       return;
     }
     const parent=state.file.split('/').slice(0,-1).join('/');
-    const response=await fetch('/api/list?'+new URLSearchParams({path:parent,sizes:'0'}), {signal:request.signal});
-    const listing=await response.json();
+    const listing=await fileTree.fetchListing(parent,request.signal);
     if(epoch!==routeEpoch)return;
-    if(!response.ok)throw Error(listing.error || 'HTTP '+response.status);
-    const file=listing.items.find(entry=>!entry.directory && entry.path===state.file);
+    const file=listing.items.find(entry=>!entry.directory && !entry.unavailable && entry.path===state.file);
     if(!file)throw Error('文件不存在或不可访问：'+state.file);
     // Start the preview and reveal its row without leaving the main layout.
     const opening=open(file,state.pano,{navigation:'none'});
