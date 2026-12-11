@@ -1,0 +1,37 @@
+name: Generate uv runtime lock
+on:
+  push:
+    branches: [main]
+    paths: [pyproject.toml, .github/workflows/uv-lock.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.10.0'
+          enable-cache: false
+      - name: Resolve and validate runtime
+        run: |
+          if [ -f uv.lock ]; then
+            uv lock --check
+          else
+            uv lock
+          fi
+          uv sync --locked
+          uv run --locked node --version
+          uv run --locked npm --version
+      - name: Show lock for review
+        run: cat uv.lock
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uv-lock
+          path: uv.lock

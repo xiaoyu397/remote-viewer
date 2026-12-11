@@ -1,0 +1,26 @@
+[project]
+name = "remote-viewer"
+version = "1.0.0"
+description = "Isolated Node.js runtime for Remote Viewer"
+requires-python = ">=3.10"
+dependencies = ["nodejs-wheel>=24,<25"]
+
+[tool.uv]
+package = false
+# Only published wheels; do not compile Node.js from source.
+no-build = true
+# Match Streaming SHARP's public mirror order.
+index-strategy = "unsafe-first-match"
+
+[[tool.uv.index]]
+name = "volcengine"
+url = "https://mirrors.ivolces.com/pypi/simple"
+
+[[tool.uv.index]]
+name = "tsinghua"
+url = "https://pypi.tuna.tsinghua.edu.cn/simple"
+
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+default = true

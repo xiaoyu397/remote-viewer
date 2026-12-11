@@ -90,6 +90,26 @@ CHECKPOINT_PYTHON=/path/to/venv/bin/python node remote-viewer/server.mjs --root 
 
 读取始终使用 `weights_only=True`，不会自动切换为不受限的反序列化，也不会运行模型推理。元信息读取使用 `FakeTensorMode`；数值读取使用独立进程并限制返回规模。`weights_only=True` 不能保证任意不可信文件都安全，仍应只浏览可信来源的检查点。
 
+### 使用 uv 管理源码运行环境（推荐用于科研服务器）
+
+无需全局安装 Node.js 或 npm。uv 将第三方 `nodejs-wheel` 的 Node.js 24 LTS 和 npm 安装在本仓库的 `.venv` 中，与训练环境隔离；Node.js 24 与发布 CI 一致。需要 uv 和 Python 3.10+。PyPI 源与 Streaming SHARP 一致：火山引擎、清华、官方 PyPI；npm 使用独立的 registry，由现有 `package-lock.json` 锁定依赖。
+
+```bash
+cd ~/workspace/remote-viewer
+# 若尚无 uv.lock，首次生成并提交它（已有锁文件时跳过）
+test -f uv.lock || uv lock
+uv sync --locked
+uv run --locked node --version
+uv run --locked npm --version
+uv run --locked npm ci --registry=https://registry.npmmirror.com
+uv run --locked npm run build
+uv run --locked npm start -- --root ~/workspace --port 8080
+```
+
+也可以用 `uv run --locked node server.mjs --root ~/workspace --port 8080` 启动。uv 锁定 Python 分发包及其索引来源，npm 锁定 JavaScript 依赖，两者不能互相替代。PyPI 镜像优先级写入 `pyproject.toml`；锁文件记录实际解析到的索引和版本，不保证所有镜像不可用时仍可安装。升级 Node.js 小版本时运行 `uv lock --upgrade-package nodejs-wheel --upgrade-package nodejs-wheel-binaries`，检查并提交更新后的锁文件。
+
+张量预览继续复用已有训练环境，不在 viewer 的 uv 环境中安装 PyTorch：启动时设置 `CHECKPOINT_PYTHON=/path/to/training/.venv/bin/python`。压缩包预览可使用 uv 环境的 Python。服务器 GPU 和 FFmpeg 仍依赖系统环境。
+
 ### 从源码构建
 
 ```bash
@@ -259,7 +279,19 @@ remote-viewer/
 
 **首次升级到带更新按钮的版本**：先将最新免安装包解压到一个新目录，停止旧服务，使用相同的模型目录和端口从新目录启动。
 
-**源码安装**：依赖变更时先执行 `npm ci`，然后构建并重启。
+**uv 源码安装**：停止旧服务后执行：
+
+```bash
+cd ~/workspace/remote-viewer
+git pull --ff-only
+test -f uv.lock || uv lock
+uv sync --locked
+uv run --locked npm ci --registry=https://registry.npmmirror.com
+uv run --locked npm run build
+uv run --locked npm start -- --root ~/workspace --port 8080
+```
+
+**源码安装（系统 Node.js）**：依赖变更时先执行 `npm ci`，然后构建并重启。
 
 ```bash
 git pull
