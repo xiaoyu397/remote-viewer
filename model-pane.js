@@ -1,6 +1,7 @@
 import {Box3, Euler, PerspectiveCamera, Quaternion, Vector3} from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {createRemoteRenderer} from './remote-renderer.js';
+import {loadSceneManifest, cameraPose} from './scene-manifest.js';
 
 const el = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -26,7 +27,46 @@ if (params.has('worker')) {
 
 function initPane(path) {
   const surface = el('surface'), camera = new PerspectiveCamera(90,1,.001,10000);
-  let orbit;
+  let orbit, manifest, selectedCamera = -1, modelPath = path;
+  const sceneFile = /\.scene\.json$/i.test(path || '');
+  const controls = el('camera-controls');
+  function selectCamera(index, openDetail = true) {
+    const entry = manifest?.cameras[index];
+    if (!entry) return;
+    selectedCamera = index;
+    el('camera-select').value = String(index);
+    const metrics = Object.entries(entry.metrics || {}).filter(([,v])=>Number.isFinite(v))
+      .map(([k,v])=>k.toUpperCase()+' '+v.toFixed(3)).join(' · ');
+    el('camera-info').textContent = entry.id + ' · ' + entry.role + (metrics?' · '+metrics:'');
+    const pictures = el('camera-pictures');
+    pictures.replaceChildren();
+    for (const [label,url] of [['原始图像',entry.imageURL],['渲染',entry.renderURL],['误差',entry.errorURL]]) {
+      if (!url) continue;
+      const figure=document.createElement('figure'), image=document.createElement('img'), caption=document.createElement('figcaption');
+      image.src=url; image.alt=label; caption.textContent=label;
+      figure.append(image,caption); pictures.append(figure);
+    }
+    el('camera-detail').open=openDetail;
+  }
+  function initManifest() {
+    controls.hidden=false;
+    el('camera-detail').hidden=false;
+    const select=el('camera-select');
+    select.replaceChildren(new Option('选择相机…','-1'));
+    manifest.cameras.forEach((entry,i)=>select.add(new Option(entry.role+' · '+entry.id,String(i))));
+    select.onchange=()=>selectCamera(Number(select.value));
+    el('camera-size').oninput=()=>{el('camera-size-label').value=Number(el('camera-size').value).toFixed(2);};
+    el('camera-jump').onclick=()=>{
+      if (selectedCamera<0) return;
+      const entry=manifest.cameras[selectedCamera], pose=cameraPose(entry,flipped);
+      setMode(false);
+      camera.position.copy(pose.position); camera.quaternion.copy(pose.quaternion);
+      look.setFromQuaternion(localRotation.copy(basis).invert().multiply(camera.quaternion),'YXZ');
+      // The viewport can have a different aspect ratio or principal point.
+      setFov(pose.fov);
+    };
+    selectCamera(0,false);
+  }
   const coordinate = el('coordinate');
   const basis = new Quaternion(), localRotation = new Quaternion();
   function configureCoordinate() {
@@ -66,7 +106,12 @@ function initPane(path) {
       try {
         stage.draw({width:Math.max(1,Math.round(width*ratio)),height:Math.max(1,Math.round(height*ratio)),
           position:camera.position.toArray(),quaternion:camera.quaternion.toArray(),fov:camera.fov,
-          near:camera.near,far:camera.far,flipped});
+          near:camera.near,far:camera.far,flipped,
+          ...(manifest ? {
+            showModel:el('show-gs').checked, showCameras:el('show-cameras').checked,
+            showImages:el('show-images').checked, showTrajectory:el('show-trajectory').checked,
+            cameraSize:Number(el('camera-size').value), selectedCamera
+          } : {})});
       } catch (error) { fail(error); return; }
       el('pose').textContent = camera.position.toArray().map(n => n.toFixed(3)).join(', ');
     }
@@ -102,11 +147,16 @@ function initPane(path) {
         if (id!==epoch) return;
         stage=createRenderer(canvas);
       }
-      const info=await stage.load(path, e => {
+      const info=await stage.load(modelPath, e => {
         if (id===epoch) el('status').textContent=notice+'正在加载 '+(e.total ? Math.round(100*e.loaded/e.total)+'%' : Math.round(e.loaded/1048576)+' MB');
       });
       if (id!==epoch) return;
       bounds=new Box3(new Vector3(...info.min),new Vector3(...info.max));
+      if (manifest) {
+        stage.setCameras(manifest);
+        for (const entry of manifest.cameras) bounds.expandByPoint(cameraPose(entry,false).position);
+        frame();
+      }
       ready=true;
       el('status').textContent=notice+info.count.toLocaleString()+' Gaussians';
       wake();
@@ -153,12 +203,23 @@ function initPane(path) {
   el('fov').oninput=e => setFov(Number(e.target.value));
   el('speed').oninput=e => { el('speedval').textContent=Number(e.target.value).toFixed(1); };
   el('full').onclick=() => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  let pickStart;
   surface.addEventListener('pointerdown', e => {
+    if (manifest && e.button===0) pickStart={id:e.pointerId,x:e.clientX,y:e.clientY};
     canvas.focus();
     if (orbit.enabled || e.button!==0) return;
     drag={id:e.pointerId,x:e.clientX,y:e.clientY};
     surface.setPointerCapture(e.pointerId);
   });
+  surface.addEventListener('pointerup',e=>{
+    if (pickStart?.id===e.pointerId && Math.hypot(e.clientX-pickStart.x,e.clientY-pickStart.y)<5 && ready) {
+      const rect=canvas.getBoundingClientRect();
+      const index=stage.cameraAt?.(2*(e.clientX-rect.left)/rect.width-1,1-2*(e.clientY-rect.top)/rect.height);
+      if (index!==undefined) selectCamera(index);
+    }
+    pickStart=null;
+  });
+  surface.addEventListener('pointercancel',()=>{pickStart=null;});
   surface.onpointermove=e => {
     if (!drag || drag.id!==e.pointerId) return;
     look.y-=(e.clientX-drag.x)*.003;
@@ -187,7 +248,7 @@ function initPane(path) {
       wake();
     }
   });
-  el('retry').onclick=()=>load();
+  el('retry').onclick=()=>sceneFile && !manifest ? start() : load();
   el('backend').onchange=() => {
     try { sessionStorage.setItem('model-backend',el('backend').value); } catch {}
     load();
@@ -196,6 +257,20 @@ function initPane(path) {
   async function start() {
     const initialEpoch=epoch;
     const backend=el('backend');
+    if (sceneFile) {
+      try {
+        el('status').textContent='正在加载场景清单…';
+        const loaded=await loadSceneManifest(path);
+        if (initialEpoch!==epoch) return;
+        manifest=loaded; modelPath=manifest.modelPath;
+        backend.value='local'; backend.disabled=true;
+        backend.title='联合相机视图暂时使用本机 WebGL';
+        coordinate.value='cv'; configureCoordinate(); resetOrigin();
+        initManifest();
+        await load();
+      } catch(error) { if(initialEpoch===epoch) fail(error); }
+      return;
+    }
     let enabled=false, preferred;
     try {
       const response=await fetch('/api/gpu');

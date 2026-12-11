@@ -8,7 +8,10 @@
 button,input,select{font:inherit}button{cursor:pointer}input[type=range]{width:56px;vertical-align:middle}
 #surface{position:relative;flex:1;min-height:0}canvas{width:100%;height:100%;display:block;touch-action:none}
 #status{position:absolute;bottom:5px;left:6px;right:6px;pointer-events:none;overflow-wrap:anywhere;text-shadow:0 1px 3px #000}
-footer{padding:2px 6px;color:#bac5d4} [hidden]{display:none!important}
+footer{padding:2px 6px;color:#bac5d4}
+#camera-controls{display:flex;align-items:center;flex-wrap:wrap;gap:4px 9px;padding:5px;background:#26303e}
+#camera-detail{padding:5px;max-height:35vh;overflow:auto;background:#202733}
+#camera-pictures{display:flex;gap:6px;flex-wrap:wrap}#camera-pictures figure{margin:0;flex:1 1 100px;max-width:220px}#camera-pictures img{display:block;width:100%;max-height:150px;object-fit:contain}#camera-pictures figcaption{font-size:11px;color:#bac5d4} [hidden]{display:none!important}
 </style></head><body>
 <div id="controls">
 <label>渲染 <select id="backend" disabled><option value="server">服务器 GPU</option><option value="local">本机 GPU</option></select></label>
@@ -18,6 +21,16 @@ footer{padding:2px 6px;color:#bac5d4} [hidden]{display:none!important}
 <label>FOV <input id="fov" type="range" min="20" max="120" value="90"><output id="angle">90°</output></label>
 <label>速度 <input id="speed" type="range" min=".1" max="20" step=".1" value="1"><output id="speedval">1.0</output></label>
 <button id="retry" hidden>重试</button></div>
+<div id="camera-controls" hidden>
+<label><input id="show-gs" type="checkbox" checked> GS</label>
+<label><input id="show-cameras" type="checkbox" checked> 相机</label>
+<label><input id="show-images" type="checkbox" checked> 图片</label>
+<label><input id="show-trajectory" type="checkbox" checked> 轨迹</label>
+<label>图片距离(m) <input id="camera-size" type="range" min=".02" max="2" step=".02" value=".2"><output id="camera-size-label">0.20</output></label>
+<select id="camera-select" aria-label="相机选择"></select><button id="camera-jump">跳转相机</button>
+<span style="color:#60a5fa">Context</span><span style="color:#fbbf24">Target</span><span style="color:#9ca3af">Future</span>
+</div>
+<details id="camera-detail" hidden><summary id="camera-info">相机详情</summary><div id="camera-pictures"></div></details>
 <div id="surface"><canvas tabindex="0" aria-label="模型视角"></canvas><span id="status"></span></div>
 <footer><span id="mode">第一人称</span> · XYZ <span id="pose">0, 0, 0</span> · WASD / Q / E</footer>
 <script type="module" src="/model-pane.js"></script></body></html>

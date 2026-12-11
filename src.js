@@ -1,4 +1,5 @@
 import { Color, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
+import { createCameraOverlay } from './camera-overlay.js';
 import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
 
 export function createRenderer(canvas, requireHardware = false) {
@@ -18,7 +19,8 @@ export function createRenderer(canvas, requireHardware = false) {
   const spark = new SparkRenderer({renderer});
   scene.add(spark);
   const camera = new PerspectiveCamera();
-  let model, closed = false;
+  let model, closed = false, overlay;
+  const overlayScene = new Scene();
   return {
     async load(path, progress) {
       const mesh = new SplatMesh({
@@ -33,6 +35,12 @@ export function createRenderer(canvas, requireHardware = false) {
         return {min:box.min.toArray(), max:box.max.toArray(), count:mesh.numSplats};
       } catch (error) { mesh.dispose(); throw error; }
     },
+    setCameras(manifest) {
+      overlay?.dispose();
+      overlay = createCameraOverlay(manifest);
+      overlayScene.add(overlay.root);
+    },
+    cameraAt(x,y) { return overlay?.pick(x,y,camera); },
     draw(view) {
       if (!model || closed) return;
       if (renderer.getContext().isContextLost()) throw Error('WebGL 上下文已丢失，可关闭其他视窗后重试');
@@ -45,10 +53,21 @@ export function createRenderer(canvas, requireHardware = false) {
       camera.far = view.far;
       camera.updateProjectionMatrix();
       model.rotation.x = view.flipped ? Math.PI : 0;
+      model.visible = view.showModel !== false;
       renderer.render(scene, camera);
+      if (overlay) {
+        overlay.update(view);
+        // Camera annotations intentionally appear above the Gaussian rendering.
+        renderer.autoClear = false;
+        try {
+          renderer.clearDepth();
+          renderer.render(overlayScene, camera);
+        } finally { renderer.autoClear = true; }
+      }
     },
     dispose() {
       closed = true;
+      overlay?.dispose();
       model?.dispose();
       spark.dispose();
       renderer.dispose();
