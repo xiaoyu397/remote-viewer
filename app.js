@@ -1,6 +1,7 @@
 import './update-ui.js';
 import {showModel, closeModel, setModelsVisible} from './models.js';
 import { showCheckpoint } from './checkpoint-view.js';
+import { showHTML } from './html-view.js';
 import { isArchive, showArchive } from './archive-view.js';
 import { createFileTree } from './file-tree.js';
 import { setupSidebar } from './sidebar.js';
@@ -136,7 +137,12 @@ async function open(e,pano=false,{navigation='push'}={}) {
   p.hidden=isGS; p.replaceChildren();
   status(e.name);
 try{
-  if (/\.(torch|pt|pth)$/i.test(e.name)) {
+  if (/\.html?$/i.test(e.name)) {
+    previewRequest = new AbortController();
+    showHTML(e, p, previewRequest.signal, url(e));
+    return;
+  }
+  if (/\.(torch|pt|pth|npz)$/i.test(e.name)) {
     previewRequest = new AbortController();
     await showCheckpoint(e, p, previewRequest.signal);
     return;

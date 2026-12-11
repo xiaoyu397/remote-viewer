@@ -1,3 +1,4 @@
+import {installHTMLPreview} from './html-preview.mjs';
 import {installCheckpoints} from './checkpoint.mjs';
 import {installArchives} from './archive.mjs';
 import {installMarkdownEditing} from './markdown-edit.mjs';
@@ -35,6 +36,7 @@ const models=express.Router();
 models.get('/model/*parts',async(req,res)=>{try{const p=await resolve(req.params.parts.join('/'));if(path.relative(root,p).split(path.sep).some(x=>x.startsWith('.')))return res.sendStatus(403);const file=await fs.stat(p);if(!file.isFile())return res.sendStatus(403);res.set('X-Content-Type-Options','nosniff');res.set('Content-Security-Policy',"sandbox; default-src 'none'");if(!/\.(jpg|jpeg|jfif|png|webp|bmp|gif|avif|ico|svg|mp4|webm|ogv|mov|m4v|mkv|avi|mp3|wav|ogg|flac)$/i.test(p))res.type('application/octet-stream');res.sendFile(p,{dotfiles:'deny',acceptRanges:file.size>0});}catch{res.sendStatus(404);}});
 app.use(models);
 installGpu(app,{enabled:o['server-gpu'],root,resolve,models,dist:path.join(base,'dist')});
+installHTMLPreview(app,resolve,root);
 installCheckpoints(app,resolve,root);
 installArchives(app,resolve,root);
 installMarkdownEditing(app,resolve,root);
