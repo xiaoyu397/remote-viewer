@@ -9,7 +9,7 @@ const params = new URLSearchParams(location.search);
 
 // The loopback rendering page uses the same scene and shader code as a local pane.
 if (params.has('worker')) {
-  const canvas = document.querySelector('canvas');
+  const canvas = document.querySelector('#surface canvas');
   let stage;
   window.gpuWorker = {
     async load(path) {
@@ -92,7 +92,7 @@ function initPane(path) {
   const look = new Euler(0,0,0,'YXZ'), direction = new Vector3();
   const keys = new Set(), movement = new Set(['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','ShiftLeft','ShiftRight']);
   let stage, bounds, ready=false, flipped=false, visible=true, drag, epoch=0, raf=0, last=0;
-  let canvas = document.querySelector('canvas');
+  let canvas = document.querySelector('#surface canvas');
   const tellParent = type => { if (parent !== window) parent.postMessage({type},location.origin); };
   document.addEventListener('pointerdown', () => tellParent('model-focus'), true);
   document.addEventListener('focusin', () => tellParent('model-focus'));
