@@ -16,14 +16,14 @@ const validMatrix=(m,n)=>Array.isArray(m)&&m.length===n&&
 export function parseManifest(path, data) {
   if (data?.format!=='remote-viewer-scene-v1' || data.coordinate_system!=='opencv')
     throw Error('不支持的场景清单版本或相机坐标系');
-  const modelPath=resolveAsset(path,data.model);
-  if (!/\.(ply|splat|ksplat|spz|sog)$/i.test(modelPath)) throw Error('无效的 Gaussian 模型格式');
+  const modelPath=data.model===null?null:resolveAsset(path,data.model);
+  if (modelPath!==null&&!/\.(ply|splat|ksplat|spz|sog)$/i.test(modelPath)) throw Error('无效的 Gaussian 模型格式');
   if (!Array.isArray(data.cameras)||!data.cameras.length||data.cameras.length>512)
     throw Error('场景需要 1–512 个相机');
   const seen=new Set();
   const cameras=data.cameras.map(entry=>{
     if (typeof entry.id!=='string'||!entry.id||seen.has(entry.id)||
-        !['context','target','future'].includes(entry.role)||
+        !['context','target','future','unselected'].includes(entry.role)||
         !Number.isFinite(entry.frame)||!Number.isInteger(entry.width)||entry.width<=0||
         !Number.isInteger(entry.height)||entry.height<=0||
         !validMatrix(entry.K,3)||entry.K[0][0]<=0||entry.K[1][1]<=0||
@@ -42,7 +42,16 @@ export function parseManifest(path, data) {
     const asset=key=>entry[key]==null?null:modelURL(resolveAsset(path,entry[key]));
     return {...entry,imageURL:asset('image'),renderURL:asset('render'),errorURL:asset('error')};
   });
-  return {modelPath,cameras};
+  const trajectory=typeof data.trajectory==='string' ? data.trajectory : null;
+  let overlap=null;
+  if(data.overlap!=null) {
+    const o=data.overlap, n=cameras.length;
+    if(o.kind!=='gt-depth-reprojection'||!Array.isArray(o.directed)||o.directed.length!==n||
+       !o.directed.every(row=>Array.isArray(row)&&row.length===n&&row.every(v=>v===null||(Number.isFinite(v)&&v>=0&&v<=1))))
+      throw Error('无效的重叠率矩阵');
+    overlap=o;
+  }
+  return {modelPath,cameras,trajectory,overlap};
 }
 
 export async function loadSceneManifest(path) {

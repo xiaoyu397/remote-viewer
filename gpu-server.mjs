@@ -9,7 +9,12 @@ function validView(view) {
   return view && [view.width,view.height].every(n => Number.isInteger(n) && n>0 && n<=1600)
     && view.width*view.height<=1440000 && vector(view.position,3) && vector(view.quaternion,4)
     && Number.isFinite(view.fov) && view.fov>=20 && view.fov<=120 && Number.isFinite(view.near)
-    && Number.isFinite(view.far) && view.near>0 && view.far>view.near && typeof view.flipped==='boolean';
+    && Number.isFinite(view.far) && view.near>0 && view.far>view.near && typeof view.flipped==='boolean'
+    && ['showModel','showCameras','showImages','showTrajectory'].every(k=>view[k]===undefined||typeof view[k]==='boolean')
+    && (view.cameraSize===undefined||(Number.isFinite(view.cameraSize)&&view.cameraSize>=.02&&view.cameraSize<=2))
+    && (view.selectedCamera===undefined||(Number.isInteger(view.selectedCamera)&&view.selectedCamera>=-1&&view.selectedCamera<512))
+    && (view.selectionRoles===undefined||(Array.isArray(view.selectionRoles)&&view.selectionRoles.length<=512&&
+      view.selectionRoles.every(v=>Number.isInteger(v)&&v>=0&&v<=2)));
 }
 
 export function installGpu(app,{enabled,root,resolve,models,dist,allowHidden=false}) {
@@ -51,14 +56,14 @@ export function installGpu(app,{enabled,root,resolve,models,dist,allowHidden=fal
     res.set('Cache-Control','no-store');
     if (req.method==='POST' && !req.is('application/json')) return res.sendStatus(415);
     next();
-  },express.json({limit:'4kb'}));
+  },express.json({limit:'16kb'}));
   api.post('/',async(req,res)=>{
     let relative;
     try {
       const file=await resolve(req.body?.path);
       relative=path.relative(root,file);
       if ((!allowHidden && relative.split(path.sep).some(part=>part.startsWith('.'))) ||
-          !/\.(ply|splat|ksplat|spz|sog)$/i.test(relative) || !(await fs.stat(file)).isFile()) throw Error();
+          !/(?:\.(?:ply|splat|ksplat|spz|sog)|\.scene\.json)$/i.test(relative) || !(await fs.stat(file)).isFile()) throw Error();
     } catch {return res.status(400).json({error:'无效的模型文件'});}
     if (sessions.size>=4) return res.status(429).json({error:'服务器的四个模型视窗均在使用中'});
     const id=randomUUID(), session={deadline:Date.now()+300000};

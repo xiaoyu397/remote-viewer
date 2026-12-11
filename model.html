@@ -12,6 +12,11 @@ footer{padding:2px 6px;color:#bac5d4}
 #camera-controls{display:flex;align-items:center;flex-wrap:wrap;gap:4px 9px;padding:5px;background:#26303e}
 #camera-detail{padding:5px;max-height:35vh;overflow:auto;background:#202733}
 #camera-pictures{display:flex;gap:6px;flex-wrap:wrap}#camera-pictures figure{margin:0;flex:1 1 100px;max-width:220px}#camera-pictures img{display:block;width:100%;max-height:150px;object-fit:contain}#camera-pictures figcaption{font-size:11px;color:#bac5d4} [hidden]{display:none!important}
+#sampling-panel{padding:5px;background:#202733;max-height:34vh;overflow:auto}
+#sampling-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+#sampling-order{white-space:pre-wrap;overflow-wrap:anywhere;color:#bac5d4;font-size:12px}
+#overlap-heatmap{width:min(360px,100%);height:auto;aspect-ratio:1;image-rendering:pixelated;cursor:crosshair}
+#overlap-label{font-size:12px;white-space:pre-wrap}#overlap-matrix{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}
 </style></head><body>
 <div id="controls">
 <label>渲染 <select id="backend" disabled><option value="server">服务器 GPU</option><option value="local">本机 GPU</option></select></label>
@@ -31,6 +36,15 @@ footer{padding:2px 6px;color:#bac5d4}
 <span style="color:#60a5fa">Context</span><span style="color:#fbbf24">Target</span><span style="color:#9ca3af">Future</span>
 </div>
 <details id="camera-detail" hidden><summary id="camera-info">相机详情</summary><div id="camera-pictures"></div></details>
+<details id="sampling-panel" hidden><summary>选帧与几何重叠率</summary>
+<div id="sampling-actions">
+<button id="choose-context">设为 Context</button><button id="choose-target">设为 Target</button><button id="choose-none">取消选择</button>
+<button id="move-context-up">Context 前移</button><button id="move-context-down">Context 后移</button>
+<button id="clear-sampling">清空选帧</button><button id="export-sampling">导出采样 JSON</button>
+</div><div id="sampling-order"></div>
+<div id="overlap-tools" hidden><label>对比相机 <select id="overlap-reference"></select></label>
+<div id="overlap-matrix"><canvas id="overlap-heatmap" width="1" height="1" aria-label="GT 深度重叠率矩阵"></canvas><div id="overlap-label"></div></div>
+</div><div id="sampling-message" role="status"></div></details>
 <div id="surface"><canvas tabindex="0" aria-label="模型视角"></canvas><span id="status"></span></div>
 <footer><span id="mode">第一人称</span> · XYZ <span id="pose">0, 0, 0</span> · WASD / Q / E</footer>
 <script type="module" src="/model-pane.js"></script></body></html>

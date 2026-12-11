@@ -19,10 +19,11 @@ export function createRenderer(canvas, requireHardware = false) {
   const spark = new SparkRenderer({renderer});
   scene.add(spark);
   const camera = new PerspectiveCamera();
-  let model, closed = false, overlay;
+  let model, closed = false, overlay, loaded=false;
   const overlayScene = new Scene();
   return {
     async load(path, progress) {
+      if (path===null) { loaded=true; return {min:[0,0,0],max:[0,0,0],count:0}; }
       const mesh = new SplatMesh({
         url:'/model/' + path.split('/').map(encodeURIComponent).join('/'), onProgress:progress
       });
@@ -30,7 +31,7 @@ export function createRenderer(canvas, requireHardware = false) {
         await mesh.initialized;
         if (closed) throw Error('视窗已关闭');
         const box = mesh.getBoundingBox();
-        model = mesh;
+        model = mesh; loaded=true;
         scene.add(mesh);
         return {min:box.min.toArray(), max:box.max.toArray(), count:mesh.numSplats};
       } catch (error) { mesh.dispose(); throw error; }
@@ -42,7 +43,7 @@ export function createRenderer(canvas, requireHardware = false) {
     },
     cameraAt(x,y) { return overlay?.pick(x,y,camera); },
     draw(view) {
-      if (!model || closed) return;
+      if (!loaded || closed) return;
       if (renderer.getContext().isContextLost()) throw Error('WebGL 上下文已丢失，可关闭其他视窗后重试');
       if (canvas.width !== view.width || canvas.height !== view.height) renderer.setSize(view.width, view.height, false);
       camera.aspect = view.width / view.height;
@@ -52,8 +53,10 @@ export function createRenderer(canvas, requireHardware = false) {
       camera.near = view.near;
       camera.far = view.far;
       camera.updateProjectionMatrix();
-      model.rotation.x = view.flipped ? Math.PI : 0;
-      model.visible = view.showModel !== false;
+      if (model) {
+        model.rotation.x = view.flipped ? Math.PI : 0;
+        model.visible = view.showModel !== false;
+      }
       renderer.render(scene, camera);
       if (overlay) {
         overlay.update(view);

@@ -2,6 +2,7 @@ import {Box3, Euler, PerspectiveCamera, Quaternion, Vector3} from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {createRemoteRenderer} from './remote-renderer.js';
 import {loadSceneManifest, cameraPose} from './scene-manifest.js';
+import {createSamplingEditor} from './sampling-editor.js';
 
 const el = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -14,6 +15,12 @@ if (params.has('worker')) {
     async load(path) {
       const {createRenderer} = await import('./src.js');
       stage = createRenderer(canvas, true);
+      if (/\.scene\.json$/i.test(path)) {
+        const manifest=await loadSceneManifest(path);
+        const info=await stage.load(manifest.modelPath);
+        stage.setCameras(manifest);
+        return info;
+      }
       return stage.load(path);
     },
     frame(view) {
@@ -27,7 +34,7 @@ if (params.has('worker')) {
 
 function initPane(path) {
   const surface = el('surface'), camera = new PerspectiveCamera(90,1,.001,10000);
-  let orbit, manifest, selectedCamera = -1, modelPath = path;
+  let orbit, manifest, selectedCamera = -1, modelPath = path, editor;
   const sceneFile = /\.scene\.json$/i.test(path || '');
   const controls = el('camera-controls');
   function selectCamera(index, openDetail = true) {
@@ -35,6 +42,7 @@ function initPane(path) {
     if (!entry) return;
     selectedCamera = index;
     el('camera-select').value = String(index);
+    editor?.select(index);
     const metrics = Object.entries(entry.metrics || {}).filter(([,v])=>Number.isFinite(v))
       .map(([k,v])=>k.toUpperCase()+' '+v.toFixed(3)).join(' · ');
     el('camera-info').textContent = entry.id + ' · ' + entry.role + (metrics?' · '+metrics:'');
@@ -65,6 +73,9 @@ function initPane(path) {
       // The viewport can have a different aspect ratio or principal point.
       setFov(pose.fov);
     };
+    editor=createSamplingEditor(manifest,el,selectCamera);
+    el('show-gs').disabled=manifest.modelPath===null;
+    el('show-gs').checked=manifest.modelPath!==null;
     selectCamera(0,false);
   }
   const coordinate = el('coordinate');
@@ -110,7 +121,8 @@ function initPane(path) {
           ...(manifest ? {
             showModel:el('show-gs').checked, showCameras:el('show-cameras').checked,
             showImages:el('show-images').checked, showTrajectory:el('show-trajectory').checked,
-            cameraSize:Number(el('camera-size').value), selectedCamera
+            cameraSize:Number(el('camera-size').value), selectedCamera,
+            selectionRoles:editor?.roles()
           } : {})});
       } catch (error) { fail(error); return; }
       el('pose').textContent = camera.position.toArray().map(n => n.toFixed(3)).join(', ');
@@ -147,18 +159,18 @@ function initPane(path) {
         if (id!==epoch) return;
         stage=createRenderer(canvas);
       }
-      const info=await stage.load(modelPath, e => {
+      const info=await stage.load(manifest&&el('backend').value==='server'?path:modelPath, e => {
         if (id===epoch) el('status').textContent=notice+'正在加载 '+(e.total ? Math.round(100*e.loaded/e.total)+'%' : Math.round(e.loaded/1048576)+' MB');
       });
       if (id!==epoch) return;
-      bounds=new Box3(new Vector3(...info.min),new Vector3(...info.max));
+      bounds=modelPath===null?new Box3():new Box3(new Vector3(...info.min),new Vector3(...info.max));
       if (manifest) {
         stage.setCameras(manifest);
         for (const entry of manifest.cameras) bounds.expandByPoint(cameraPose(entry,false).position);
         frame();
       }
       ready=true;
-      el('status').textContent=notice+info.count.toLocaleString()+' Gaussians';
+      el('status').textContent=notice+(modelPath===null?manifest.cameras.length+' 个相机 · 无 GS':info.count.toLocaleString()+' Gaussians');
       wake();
     } catch (error) {
       if (id!==epoch) return;
@@ -263,13 +275,9 @@ function initPane(path) {
         const loaded=await loadSceneManifest(path);
         if (initialEpoch!==epoch) return;
         manifest=loaded; modelPath=manifest.modelPath;
-        backend.value='local'; backend.disabled=true;
-        backend.title='联合相机视图暂时使用本机 WebGL';
         coordinate.value='cv'; configureCoordinate(); resetOrigin();
         initManifest();
-        await load();
-      } catch(error) { if(initialEpoch===epoch) fail(error); }
-      return;
+      } catch(error) { if(initialEpoch===epoch) fail(error); return; }
     }
     let enabled=false, preferred;
     try {

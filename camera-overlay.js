@@ -3,9 +3,10 @@ import {BufferGeometry, DoubleSide, Float32BufferAttribute, Group, Line,
   SphereGeometry, SRGBColorSpace, TextureLoader, Vector2, Vector3} from 'three';
 import {cameraMatrix,imageCorners} from './scene-manifest.js';
 
-const COLORS={context:0x60a5fa,target:0xfbbf24,future:0x9ca3af};
-export function createCameraOverlay(manifest) {
-  const root=new Group(), loader=new TextureLoader(), raycaster=new Raycaster();
+const COLORS={context:0x60a5fa,target:0xfbbf24,future:0x9ca3af,unselected:0x64748b};
+const ROLE_COLORS=[COLORS.unselected,COLORS.context,COLORS.target];
+export function createCameraOverlay(manifest,{textures=true}={}) {
+  const root=new Group(), loader=textures?new TextureLoader():null, raycaster=new Raycaster();
   const sphere=new SphereGeometry(.035,8,6);
   const resources=new Set([sphere]), markers=[], picks=[];
   let closed=false;
@@ -33,7 +34,7 @@ export function createCameraOverlay(manifest) {
     const material=own(new MeshBasicMaterial({side:DoubleSide,color:0x888888,toneMapped:false}));
     const plane=new Mesh(geo,material); plane.userData.cameraIndex=i;
     group.add(plane); picks.push(plane);
-    if(entry.imageURL) loader.load(entry.imageURL,texture=>{
+    if(loader&&entry.imageURL) loader.load(entry.imageURL,texture=>{
       if(closed){texture.dispose();return;}
       own(texture); texture.colorSpace=SRGBColorSpace;
       material.color.setHex(0xffffff); material.map=texture; material.needsUpdate=true;
@@ -53,13 +54,15 @@ export function createCameraOverlay(manifest) {
         marker.group.visible=view.showCameras!==false;
         marker.group.scale.setScalar(view.cameraSize||.2);
         marker.plane.visible=view.showImages!==false;
-        const color=i===view.selectedCamera?0xff6d42:marker.color;
+        const roleColor=ROLE_COLORS[view.selectionRoles?.[i]]??marker.color;
+        const color=i===view.selectedCamera?0xff6d42:roleColor;
         marker.lines.material.color.setHex(color);
         marker.dot.material.color.setHex(color);
       });
       root.updateMatrixWorld(true);
     },
     pick(x,y,camera) {
+      camera.updateMatrixWorld(true);
       raycaster.setFromCamera(new Vector2(x,y),camera);
       const visible=picks.filter(object=>object.visible&&object.parent.visible);
       return raycaster.intersectObjects(visible,false)[0]?.object.userData.cameraIndex;

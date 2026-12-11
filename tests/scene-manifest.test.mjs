@@ -26,3 +26,11 @@ test('rejects invalid pose and duplicate IDs',()=>{
  assert.throws(()=>parseManifest('s.scene.json',{...data,cameras:[entry,entry]}));
  assert.throws(()=>parseManifest('s.scene.json',{...data,cameras:[{...entry,camera_to_world:[[2,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]]}]}));
 });
+
+test('camera-only manifests and directed overlap',()=>{
+ const parsed=parseManifest('s.scene.json',{...data,model:null,trajectory:'ai_003_007/cam_00/0',
+ cameras:[{...entry,role:'unselected'}],overlap:{kind:'gt-depth-reprojection',directed:[[1]]}});
+ assert.equal(parsed.modelPath,null);
+ assert.deepEqual(parsed.overlap.directed,[[1]]);
+ assert.throws(()=>parseManifest('s.scene.json',{...data,overlap:{kind:'gt-depth-reprojection',directed:[[2]]}}));
+});
