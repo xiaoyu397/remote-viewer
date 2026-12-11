@@ -13,6 +13,7 @@ import socket
 import subprocess
 import sys
 import time
+import uuid
 
 PROJECT = Path(__file__).resolve().parent
 STATE = PROJECT / ".rv"
@@ -22,6 +23,9 @@ LOG = STATE / "viewer.log"
 VENV = PROJECT / ".venv"
 BOOT = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
 REGISTRY = "https://registry.npmmirror.com"
+TERM_WAIT = 10.0
+KILL_WAIT = 5.0
+OWNER_ENV = "RV_MANAGED_SESSION"
 
 
 def read_json(file):
@@ -50,20 +54,71 @@ def owns(record):
     return bool(info and info[0] != "Z" and info[1:] == (pid, pid, record["start"]))
 
 
-def group_alive(record):
-    if record["boot"] != BOOT:
-        return False
+def group_members(record):
+    """Read the original isolated session/group, ignoring zombies and reused leaders."""
+    if not record or record["boot"] != BOOT:
+        return {}
     pid = record["pid"]
     info = proc(pid)
-    # A reused leader PID must never match an older process group.
     if info and info[3] != record["start"]:
-        return False
+        return {}
+    members = {}
     for p in Path("/proc").iterdir():
         if p.name.isdigit():
             info = proc(int(p.name))
-            if info and info[0] != "Z" and info[1:3] == (pid, pid):
-                return True
-    return False
+            if (info and info[0] != "Z" and info[1:3] == (pid, pid)
+                    and int(info[3]) >= int(record["start"])):
+                members[int(p.name)] = info[3]
+    return members
+
+
+def legacy_node(pid, record):
+    """Recover old nodejs-wheel sessions using the original server argv and cwd."""
+    try:
+        proc_dir = Path(f"/proc/{pid}")
+        args = [os.fsdecode(arg) for arg in proc_dir.joinpath("cmdline").read_bytes().split(b"\0") if arg]
+        config = record["config"]
+        return (len(args) >= 2 and Path(args[0]).name == "node"
+                and args[1] == "server.mjs"
+                and proc_dir.joinpath("cwd").resolve(strict=True) == PROJECT
+                and all(flag in args and args.index(flag) + 1 < len(args)
+                        and args[args.index(flag) + 1] == str(value)
+                        for flag, value in (("--root", config["root"]),
+                                            ("--port", config["port"]),
+                                            ("--host", "127.0.0.1"))))
+    except (OSError, ValueError):
+        return False
+
+
+def token_matches(pid, record):
+    token = record.get("token")
+    if not token:
+        return False
+    try:
+        marker = f"{OWNER_ENV}={token}".encode()
+        return marker in Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+    except OSError:
+        return False
+
+
+def verified_group(record, witnesses=None):
+    """Never signal an orphan group without proof it belongs to this manager."""
+    members = group_members(record)
+    if not members:
+        return {}
+    known = witnesses or {}
+    if (members.get(record["pid"]) == record["start"]
+            or any(known.get(pid) == tick for pid, tick in members.items())
+            or any(token_matches(pid, record) for pid in members)
+            or (not record.get("token") and any(legacy_node(pid, record) for pid in members))):
+        return members
+    if not group_members(record):
+        return {}
+    raise RuntimeError("Unverified previous process group; no signal sent. Inspect .rv/process.json.")
+
+
+def group_alive(record):
+    return bool(group_members(record))
 
 
 def port_busy(port):
@@ -153,7 +208,7 @@ def activate(build):
 
 def check_port(config, record):
     if port_busy(config["port"]) and not (
-        owns(record) and record["config"]["port"] == config["port"]
+        record and record["config"]["port"] == config["port"] and verified_group(record)
     ):
         raise RuntimeError(
             f'Port {config["port"]} is occupied by an unmanaged service. '
@@ -161,31 +216,63 @@ def check_port(config, record):
         )
 
 
+def wait_group(record, witnesses, timeout):
+    deadline = time.monotonic() + timeout
+    while True:
+        members = verified_group(record, witnesses)
+        if not members:
+            return {}
+        witnesses.update(members)
+        if time.monotonic() >= deadline:
+            return members
+        time.sleep(.1)
+
+
+def signal_group(record, witnesses, sig):
+    if not verified_group(record, witnesses):
+        return
+    try:
+        os.killpg(record["pid"], sig)
+    except ProcessLookupError:
+        pass
+
+
 def stop():
     record = read_json(PID)
     if not record:
         print("No managed backend.")
         return
-    if not owns(record):
-        if group_alive(record):
-            raise RuntimeError("Managed process leader exited but children remain; inspect the process group manually.")
+    witnesses = verified_group(record)
+    if not witnesses:
         PID.unlink(missing_ok=True)
         print("Backend already stopped.")
         return
-    os.killpg(record["pid"], signal.SIGTERM)
-    for _ in range(100):
-        if not group_alive(record):
-            PID.unlink(missing_ok=True)
-            print("Backend stopped.")
-            return
-        time.sleep(.1)
-    raise RuntimeError("Backend did not stop; inspect its process group and log. No forced kill was sent.")
+    print(f'Stopping managed process group {record["pid"]} (SIGTERM).', flush=True)
+    signal_group(record, witnesses, signal.SIGTERM)
+    remaining = wait_group(record, witnesses, TERM_WAIT)
+    if remaining:
+        print(f'Graceful stop timed out; killing verified managed group {record["pid"]} '
+              f'(remaining PIDs: {", ".join(map(str, sorted(remaining)))}).', flush=True)
+        signal_group(record, witnesses, signal.SIGKILL)
+        remaining = wait_group(record, witnesses, KILL_WAIT)
+    if remaining:
+        raise RuntimeError("Managed group survived SIGKILL (possibly uninterruptible I/O); inspect it. "
+                           "Process record retained; no replacement started.")
+    PID.unlink(missing_ok=True)
+    print("Backend stopped.")
 
 
 def start(config):
     check_port(config, None)
     env = environment()
-    args = [str(VENV / "bin/node"), "server.mjs", "--root", config["root"],
+    # Launch the real Node executable, not the nodejs-wheel wrapper.
+    node_path = Path(run(str(VENV / "bin/node"), "-p", "process.execPath",
+                         env=env, capture=True).stdout.strip())
+    if not node_path.is_absolute() or not node_path.is_file() or not os.access(node_path, os.X_OK):
+        raise RuntimeError("Could not resolve the actual Node executable")
+    token = uuid.uuid4().hex
+    env[OWNER_ENV] = token
+    args = [str(node_path), "server.mjs", "--root", config["root"],
             "--port", str(config["port"]), "--host", "127.0.0.1"]
     if config["allow_hidden"]:
         args.append("--allow-hidden")
@@ -199,7 +286,7 @@ def start(config):
     info = proc(child.pid)
     if not info or info[0] == "Z" or info[1:3] != (child.pid, child.pid):
         raise RuntimeError("Backend exited during startup; see " + str(LOG))
-    record = {"pid": child.pid, "start": info[3], "boot": BOOT, "config": config}
+    record = {"pid": child.pid, "start": info[3], "boot": BOOT, "config": config, "token": token}
     write_json(PID, record)
     for _ in range(100):
         if child.poll() is not None:
@@ -210,8 +297,7 @@ def start(config):
             print("Log:", LOG)
             return
         time.sleep(.1)
-    if owns(record):
-        stop()
+    stop()
     raise RuntimeError("Backend failed readiness check; see " + str(LOG))
 
 
@@ -249,6 +335,10 @@ def main():
                 p = record["config"]["port"]
                 print(f'Managed backend PID {record["pid"]}, port {p}, root {record["config"]["root"]}, HTTP {"ready" if healthy(p) else "not ready"}')
                 return 0 if healthy(p) else 1
+            if record and group_alive(record):
+                verified_group(record)
+                print(f'Managed orphan group {record["pid"]}; run ./rv restart to recover.')
+                return 1
             print("Unmanaged listener on port" if port_busy(config["port"]) else "Stopped; port", config["port"])
             return 1
         if args.action == "stop":
@@ -261,8 +351,6 @@ def main():
                 raise RuntimeError("Backend already running with different options; use restart.")
             print("Backend already running.")
             return 0
-        if record and not owns(record) and group_alive(record):
-            raise RuntimeError("Previous process group is still active; inspect it manually.")
         check_port(config, record)
         if args.action == "update":
             run("git", "pull", "--ff-only")
