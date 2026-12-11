@@ -286,6 +286,8 @@ async function restoreLocation() {
   reset({navigation:'none'});
   try {
     const state=readFileLocation(location.href,{allowHidden:true});
+    // Shared links must work even when this browser has never shown symlinks.
+    if(state.file || state.folder)fileTree.enableLinksForPreview();
     if(state.file)status('正在打开文件链接…');
     const folder=await fileTree.changeFolder(state.folder, {notifyChange:false});
     if(epoch!==routeEpoch || folder===null)return;
