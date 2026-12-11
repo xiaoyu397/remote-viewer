@@ -50,7 +50,7 @@ function randomNonce() {
 }
 
 function allowedInlineData(raw,kind) {
-  if(!raw?.startsWith('data:'))return false;
+  if(kind==='style'||!raw?.startsWith('data:'))return false;
   const mime=raw.slice(5).split(/[;,]/,1)[0];
   return Boolean(types[kind]?.test(mime));
 }
@@ -151,6 +151,7 @@ export async function bundleReport(documentURL,{interactive=false,signal}={}) {
     const raw=el.getAttribute('src');el.removeAttribute('src');
     tasks.push((async()=>{const a=await safeLoad(raw,url.href,'media');if(a)el.setAttribute('src',a.data);})());
   }
+  const inlineStyles=[...content.querySelectorAll('style')];
   for(const el of content.querySelectorAll('link')){
     if(!el.relList.contains('stylesheet')){el.remove();continue;}
     const raw=el.getAttribute('href'),style=document.createElement('style');
@@ -158,7 +159,7 @@ export async function bundleReport(documentURL,{interactive=false,signal}={}) {
     el.replaceWith(style);
     tasks.push((async()=>{const a=await safeLoad(raw,url.href,'style');if(a)style.textContent=(await css(a.text,a.href)).replace(/<\/style/gi,'<\\/style');})());
   }
-  for(const el of content.querySelectorAll('style')){
+  for(const el of inlineStyles){
     const original=el.textContent;
     tasks.push((async()=>{el.textContent=(await css(original,url.href)).replace(/<\/style/gi,'<\\/style');})());
   }
@@ -199,8 +200,9 @@ export async function bundleReport(documentURL,{interactive=false,signal}={}) {
     interactive?"script-src 'unsafe-inline' data:":"script-src 'nonce-"+nonce+"'"].join('; ');
   const meta=document.createElement('meta');meta.httpEquiv='Content-Security-Policy';meta.content=policy;
   const bridge=document.createElement('script');if(!interactive)bridge.nonce=nonce;bridge.textContent=clickBridge;
-  const wrapper=document.createElement('div');wrapper.append(bridge,content);
+  // Keep all untrusted nodes in the inert template until serialization.
+  content.prepend(bridge);
   // Insert the policy before any report markup. The frame has an opaque origin.
-  const html='<!doctype html><html><head><meta charset="utf-8">'+meta.outerHTML+'</head><body>'+wrapper.innerHTML+'</body></html>';
+  const html='<!doctype html><html><head><meta charset="utf-8">'+meta.outerHTML+'</head><body>' + template.innerHTML + '</body></html>';
   return {html,images,failures};
 }
