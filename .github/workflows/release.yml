@@ -21,6 +21,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - name: Test uv source service manager
+        run: python3 tests/test_rv.py
       - name: Build distribution
         run: scripts/package-release.sh "$RUNNER_TEMP/assets"
       - name: Test file preview links in Chromium

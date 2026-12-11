@@ -1,0 +1,282 @@
+#!/usr/bin/env python3
+"""Linux source-install manager. Never stops a process it did not start."""
+import argparse
+import fcntl
+import hashlib
+import http.client
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+
+PROJECT = Path(__file__).resolve().parent
+STATE = PROJECT / ".rv"
+PID = STATE / "process.json"
+CONFIG = STATE / "config.json"
+LOG = STATE / "viewer.log"
+VENV = PROJECT / ".venv"
+BOOT = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+REGISTRY = "https://registry.npmmirror.com"
+
+
+def read_json(file):
+    return json.loads(file.read_text()) if file.exists() else None
+
+
+def write_json(file, data):
+    tmp = file.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data) + "\n")
+    tmp.replace(file)
+
+
+def proc(pid):
+    try:
+        fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+        return fields[0], int(fields[2]), int(fields[3]), fields[19]
+    except (FileNotFoundError, ProcessLookupError, PermissionError):
+        return None
+
+
+def owns(record):
+    if not record or record["boot"] != BOOT:
+        return False
+    pid = record["pid"]
+    info = proc(pid)
+    return bool(info and info[0] != "Z" and info[1:] == (pid, pid, record["start"]))
+
+
+def group_alive(record):
+    if record["boot"] != BOOT:
+        return False
+    pid = record["pid"]
+    info = proc(pid)
+    # A reused leader PID must never match an older process group.
+    if info and info[3] != record["start"]:
+        return False
+    for p in Path("/proc").iterdir():
+        if p.name.isdigit():
+            info = proc(int(p.name))
+            if info and info[0] != "Z" and info[1:3] == (pid, pid):
+                return True
+    return False
+
+
+def port_busy(port):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            sock.bind(("127.0.0.1", port))
+            return False
+        except OSError:
+            return True
+
+
+def healthy(port):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
+    try:
+        conn.request("HEAD", "/")
+        return conn.getresponse().status == 200
+    except (OSError, http.client.HTTPException):
+        return False
+    finally:
+        conn.close()
+
+
+def run(*args, env=None, capture=False):
+    print("+", " ".join(map(str, args)), flush=True)
+    return subprocess.run(args, cwd=PROJECT, env=env, check=True,
+                          text=True, stdout=subprocess.PIPE if capture else None)
+
+
+def environment():
+    env = os.environ.copy()
+    env.pop("VIRTUAL_ENV", None)
+    env["UV_PROJECT_ENVIRONMENT"] = str(VENV)
+    env["PATH"] = str(VENV / "bin") + os.pathsep + env.get("PATH", "")
+    return env
+
+
+def prepare(force_build=False):
+    env = environment()
+    if not (PROJECT / "uv.lock").exists():
+        run("uv", "lock", env=env)
+    run("uv", "sync", "--locked", env=env)
+    node = str(VENV / "bin/node")
+    npm = str(VENV / "bin/npm")
+    version = run(node, "--version", env=env, capture=True).stdout.strip()
+    key = hashlib.sha256()
+    for name in ("package.json", "package-lock.json"):
+        key.update((PROJECT / name).read_bytes())
+    key.update((version + REGISTRY).encode())
+    stamp = STATE / "npm.sha256"
+    deps = (not stamp.exists() or stamp.read_text().strip() != key.hexdigest()
+            or not (PROJECT / "node_modules/.bin/vite").exists()
+            or not (PROJECT / "node_modules/express/package.json").exists())
+    if deps:
+        run(npm, "ci", "--registry=" + REGISTRY, env=env)
+        stamp.write_text(key.hexdigest() + "\n")
+    revision = run("git", "rev-parse", "HEAD", capture=True).stdout.strip()
+    built = STATE / "build-revision"
+    if force_build or deps or not (PROJECT / "dist/index.html").is_file() or not built.exists() or built.read_text().strip() != revision:
+        staged = STATE / "dist-next"
+        if staged.exists():
+            shutil.rmtree(staged)
+        run(npm, "run", "build", "--", "--outDir", str(staged), "--emptyOutDir", env=env)
+        if not (staged / "index.html").is_file():
+            raise RuntimeError("Build did not produce index.html")
+        return staged, revision
+    return None
+
+
+def activate(build):
+    if not build:
+        return
+    staged, revision = build
+    dist, backup = PROJECT / "dist", STATE / "dist-previous"
+    if backup.exists():
+        shutil.rmtree(backup)
+    if dist.exists():
+        dist.rename(backup)
+    try:
+        staged.rename(dist)
+    except OSError:
+        if backup.exists() and not dist.exists():
+            backup.rename(dist)
+        raise
+    (STATE / "build-revision").write_text(revision + "\n")
+
+
+def check_port(config, record):
+    if port_busy(config["port"]) and not (
+        owns(record) and record["config"]["port"] == config["port"]
+    ):
+        raise RuntimeError(
+            f'Port {config["port"]} is occupied by an unmanaged service. '
+            "Stop that backend manually once; the manager will not kill it."
+        )
+
+
+def stop():
+    record = read_json(PID)
+    if not record:
+        print("No managed backend.")
+        return
+    if not owns(record):
+        if group_alive(record):
+            raise RuntimeError("Managed process leader exited but children remain; inspect the process group manually.")
+        PID.unlink(missing_ok=True)
+        print("Backend already stopped.")
+        return
+    os.killpg(record["pid"], signal.SIGTERM)
+    for _ in range(100):
+        if not group_alive(record):
+            PID.unlink(missing_ok=True)
+            print("Backend stopped.")
+            return
+        time.sleep(.1)
+    raise RuntimeError("Backend did not stop; inspect its process group and log. No forced kill was sent.")
+
+
+def start(config):
+    check_port(config, None)
+    env = environment()
+    args = [str(VENV / "bin/node"), "server.mjs", "--root", config["root"],
+            "--port", str(config["port"]), "--host", "127.0.0.1"]
+    if config["allow_hidden"]:
+        args.append("--allow-hidden")
+    if not config["server_gpu"]:
+        args.append("--no-server-gpu")
+    with LOG.open("ab") as out:
+        out.write(("\n--- " + time.strftime("%Y-%m-%d %H:%M:%S") + " ---\n").encode())
+        out.flush()
+        child = subprocess.Popen(args, cwd=PROJECT, env=env, stdin=subprocess.DEVNULL,
+                                 stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+    info = proc(child.pid)
+    if not info or info[0] == "Z" or info[1:3] != (child.pid, child.pid):
+        raise RuntimeError("Backend exited during startup; see " + str(LOG))
+    record = {"pid": child.pid, "start": info[3], "boot": BOOT, "config": config}
+    write_json(PID, record)
+    for _ in range(100):
+        if child.poll() is not None:
+            break
+        if owns(record) and healthy(config["port"]):
+            write_json(CONFIG, config)
+            print(f'Running: http://127.0.0.1:{config["port"]}  PID {child.pid}')
+            print("Log:", LOG)
+            return
+        time.sleep(.1)
+    if owns(record):
+        stop()
+    raise RuntimeError("Backend failed readiness check; see " + str(LOG))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["start", "stop", "restart", "update", "status", "logs"])
+    parser.add_argument("--root", type=Path)
+    parser.add_argument("--port", type=int)
+    parser.add_argument("--allow-hidden", action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument("--server-gpu", action=argparse.BooleanOptionalAction, default=None)
+    args = parser.parse_args()
+    os.umask(0o077)
+    STATE.mkdir(mode=0o700, exist_ok=True)
+    if args.action == "logs":
+        if not LOG.exists():
+            raise RuntimeError("No log yet; run ./rv start first.")
+        os.execvp("tail", ["tail", "-n", "80", "-f", str(LOG)])
+    with (STATE / "lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        config = read_json(CONFIG) or {"root": str(PROJECT), "port": 8080,
+                                      "allow_hidden": False, "server_gpu": True}
+        if args.root is not None:
+            config["root"] = str(args.root.expanduser().resolve(strict=True))
+        if args.port is not None:
+            config["port"] = args.port
+        if args.allow_hidden is not None:
+            config["allow_hidden"] = args.allow_hidden
+        if args.server_gpu is not None:
+            config["server_gpu"] = args.server_gpu
+        if not 1 <= config["port"] <= 65535:
+            raise RuntimeError("Invalid port")
+        record = read_json(PID)
+        if args.action == "status":
+            if owns(record):
+                p = record["config"]["port"]
+                print(f'Managed backend PID {record["pid"]}, port {p}, root {record["config"]["root"]}, HTTP {"ready" if healthy(p) else "not ready"}')
+                return 0 if healthy(p) else 1
+            print("Unmanaged listener on port" if port_busy(config["port"]) else "Stopped; port", config["port"])
+            return 1
+        if args.action == "stop":
+            stop()
+            return 0
+        if not Path(config["root"]).is_dir():
+            raise RuntimeError("Root must be a directory")
+        if owns(record) and args.action == "start":
+            if config != record["config"]:
+                raise RuntimeError("Backend already running with different options; use restart.")
+            print("Backend already running.")
+            return 0
+        if record and not owns(record) and group_alive(record):
+            raise RuntimeError("Previous process group is still active; inspect it manually.")
+        check_port(config, record)
+        if args.action == "update":
+            run("git", "pull", "--ff-only")
+        # Build into a separate directory while the old backend is still serving.
+        build = prepare(force_build=args.action in ("update", "restart"))
+        stop()
+        activate(build)
+        start(config)
+        return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as error:
+        print("rv:", error, file=sys.stderr)
+        sys.exit(1)

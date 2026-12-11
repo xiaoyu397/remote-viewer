@@ -91,7 +91,29 @@ CHECKPOINT_PYTHON=/path/to/venv/bin/python node remote-viewer/server.mjs --root 
 
 读取始终使用 `weights_only=True`，不会自动切换为不受限的反序列化，也不会运行模型推理。元信息读取使用 `FakeTensorMode`；数值读取使用独立进程并限制返回规模。`weights_only=True` 不能保证任意不可信文件都安全，仍应只浏览可信来源的检查点。
 
-### 使用 uv 管理源码运行环境（推荐用于科研服务器）
+### 一条命令管理源码服务（Linux + uv）
+
+源码安装提供可执行管理脚本 `rv`，需要 Linux、Python 3.10+、Git 和 uv，不依赖 systemd。初次切换时先手动停止同端口旧后端；脚本不会杀死不由它启动的进程。
+
+```bash
+# 第一次：指定数据根目录和内部端口（仅监听 127.0.0.1）
+./rv start --root /data --port 8080
+
+# 以后：一条命令拉取、同步、构建和重启，沿用上次配置
+./rv update
+
+./rv start
+./rv stop
+./rv restart
+./rv status
+./rv logs
+```
+
+使用反向代理的服务器可首次执行 `./rv start --root / --port 3011`，外部端口 3010 及认证代理不需要变动。不要公开裸 Viewer 端口；隐藏文件默认禁止读取。必要时可显式传入 `--allow-hidden` 或 `--no-allow-hidden`、`--no-server-gpu`；成功启动后保存设置。
+
+脚本自动生成首次缺失的 uv.lock（后续使用 --locked），隔离项目 .venv，只有 npm 锁文件、Node 版本或安装状态变化时才重装 npm 依赖。更新会在独立目录构建前端，成功后停止自己管理的后台服务、切换构建结果并检查 HTTP 启动状态。配置、进程记录及日志位于 .rv/，不会提交到 Git。更新失败不会主动停止仍运行的旧后端，但依赖和源码可能已经改变；不是完整事务或自动版本回滚。服务不依赖当前终端，但机器重启后需要重新执行 start。日志命令按 Ctrl+C 仅退出日志查看。
+
+### 使用 uv 管理源码运行环境（手动方式）
 
 无需全局安装 Node.js 或 npm。uv 将第三方 `nodejs-wheel` 的 Node.js 24 LTS 和 npm 安装在本仓库的 `.venv` 中，与训练环境隔离；Node.js 24 与发布 CI 一致。需要 uv 和 Python 3.10+。PyPI 源与 Streaming SHARP 一致：火山引擎、清华、官方 PyPI；npm 使用独立的 registry，由现有 `package-lock.json` 锁定依赖。
 
@@ -299,7 +321,7 @@ remote-viewer/
 
 **首次升级到带更新按钮的版本**：先将最新免安装包解压到一个新目录，停止旧服务，使用相同的模型目录和端口从新目录启动。
 
-**uv 源码安装**：停止旧服务后执行：
+**uv 源码安装**：推荐使用 `./rv update` 一键更新并重启；如果未使用管理脚本，则停止旧服务后执行：
 
 ```bash
 cd ~/workspace/remote-viewer
