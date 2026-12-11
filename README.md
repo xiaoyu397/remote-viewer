@@ -203,9 +203,9 @@ uv run --locked npm start -- --root / --port 8080 --allow-hidden
 
 打开 `.html` 或 `.htm` 后，从文件工具栏选择 **网页预览**、**交互预览（JavaScript）** 或 **源代码**。网页预览默认关闭脚本；交互模式需明确确认，只用于自己生成或信任的报告。模式切换不修改服务器文件。网页模式支持全屏，源码最多预览 2 MiB，网页最多 32 MiB。
 
-HTML 在独立的 sandbox iframe 中打开，没有同源权限；服务端同时设置 CSP，不允许访问 Viewer 的 API、跨目录相对资源、外部 CDN、表单、弹窗、嵌套框架或顶层导航。相对于报告目录的图片、CSS、普通 JavaScript 脚本、内嵌 data 图片可用于报告渲染；软链接目标也必须位于报告目录内。仅允许指定静态资源类型，不能通过预览读取任意文件。iframe 自身导航及脚本资源消耗不能完全由 sandbox 排除，因此不要对不可信 HTML 启用交互模式。
+HTML 由已经登录的 Viewer 主页面读取，报告目录中的图片、CSS 和普通 JavaScript 通过原有认证代理加载，嵌入 sandbox iframe。无需为图片重新输入令牌，也不会把 Cookie、令牌或任意文件读取接口交给报告。点击报告图片在 Viewer 内弹出大图。默认仅执行受 CSP nonce 限制的图片放大桥接脚本，报告自己的脚本仍关闭；交互模式才允许报告脚本执行。iframe 无同源权限，禁止网络请求、外部 CDN、表单、弹窗、嵌套框架或顶层导航。软链接目标必须位于报告目录内；单个资源最大 32 MiB，总下载资源最大 128 MiB，最多 512 个资源。普通超链接不跳转。交互模式可能消耗资源或尝试自行导航，仅用于可信报告。
 
-Plotly、ECharts 和 Chart.js 等报告建议将 JavaScript 内嵌或与报告放在同一目录；依赖 CDN、fetch/XHR、ES Module 跨源加载、eval 或其他高级能力的页面可能无法运行。旧版 /model 文件下载接口仍只提供原始文件，不将 HTML 作为可执行网页发送。认证反向代理需允许 /api/html-preview 路径和报告静态资源；具体 Cookie 策略可能影响 iframe 内的资源请求。
+Plotly、ECharts 和 Chart.js 等报告建议将 JavaScript 内嵌或与报告放在同一目录；依赖 CDN、fetch/XHR、ES Module 跨源加载、eval 或其他高级能力的页面可能无法运行。旧版 /model 文件下载接口仍只提供原始文件，不将 HTML 作为可执行网页发送。认证反向代理需允许 /api/html-preview 路径供已登录主页面访问；无需修改认证 Cookie 策略。暂不支持 CSS @import、响应式 srcset、跨目录或外部资源；报告的 HTML 文档外层属性可能简化。
 
 ## Markdown 编辑
 

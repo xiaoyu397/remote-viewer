@@ -57,6 +57,7 @@ export function installHtmlPreview(app,resolve) {
       if(!inside(directory,file) || !(document?html:asset).test(file))throw Error('Outside report directory');
       const info=await fs.stat(file);
       if(!info.isFile())throw Error('Not a file');
+      if(!document && info.size>32*1024*1024)return res.sendStatus(413);
       if(document) {
         if(parts.length!==1)return res.sendStatus(400);
         if(info.size>32*1024*1024)return res.status(413).type('text/plain').send('HTML 超过 32 MiB，请下载后查看。');

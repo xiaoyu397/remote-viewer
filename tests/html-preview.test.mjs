@@ -22,7 +22,7 @@ test('HTML preview renders local assets and isolates scripts, with source mode a
   const report='报告 + # %2F';
   const dir=path.join(root,report);
   await fs.mkdir(dir,{recursive:true});
-  const source='<!doctype html><link rel="stylesheet" href="style.css"><h1 id="heading">Metrics</h1><img id="plot" src="plot.png"><button id="action">Chart</button><p id="state">static</p><script src="chart.js"></script>';
+  const source='<!doctype html><link rel="stylesheet" href="style.css"><h1 id="heading">Metrics</h1><a href="plot.svg"><img id="plot" src="plot.png"></a><button id="action">Chart</button><p id="state">static</p><script src="chart.js"></script>';
   await fs.writeFile(path.join(dir,'index.html'),source);
   await fs.writeFile(path.join(dir,'style.css'),'#heading {color: rgb(12, 34, 56)}');
   // Use SVG for a deterministic local image.
@@ -38,6 +38,13 @@ test('HTML preview renders local assets and isolates scripts, with source mode a
   const app=express();
   app.get('/api/list',async(req,res)=>{try{res.json(await list(req.query.path||''));}catch{res.sendStatus(400);}});
   app.get('/model/*parts',async(req,res)=>{try{res.type('application/octet-stream').sendFile(await resolve(req.params.parts.join('/')));}catch{res.sendStatus(404);}});
+  // Mimic a proxy that refuses authenticated assets from an opaque iframe.
+  // Node HTTP assertions have no Sec-Fetch-Dest and are left unchanged.
+  app.use('/api/html-preview',(req,res,next)=>{
+    const dest=req.get('Sec-Fetch-Dest');
+    if(dest && dest!=='empty')return res.status(401).type('text/plain').send('Remote Viewer 需要访问令牌。');
+    next();
+  });
   installHtmlPreview(app,resolve);
   app.use(express.static(path.join(bundle,'dist')));
   const server=app.listen(0,'127.0.0.1');
@@ -74,7 +81,11 @@ test('HTML preview renders local assets and isolates scripts, with source mode a
   assert.equal(await frame.locator('#state').textContent(),'static');
   assert.equal(await frame.locator('#heading').evaluate(e=>getComputedStyle(e).color),'rgb(12, 34, 56)');
   await frame.locator('#plot').evaluate(e=>e.decode());
-  assert.equal(await page.locator('#preview iframe').getAttribute('sandbox'),'');
+  assert.equal(await page.locator('#preview iframe').getAttribute('sandbox'),'allow-scripts');
+  await frame.locator('#plot').click();
+  await page.locator('.html-image-dialog').waitFor({state:'visible'});
+  assert.match(await page.locator('.html-image-dialog img').getAttribute('src'),/^data:image\/svg\+xml;base64,/);
+  await page.locator('.html-image-dialog button').click();
   page.once('dialog',dialog=>dialog.accept());
   await page.locator('#html-mode').selectOption('interactive');
   await frame.locator('body[data-isolated=yes][data-api=blocked]').waitFor();
