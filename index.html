@@ -45,6 +45,10 @@
             <button id="layout-single" type="button" aria-pressed="false" title="只显示当前选中的模型">单窗口</button>
             <button id="layout-grid" type="button" aria-pressed="true" title="并排显示所有已打开的模型">并排</button>
           </div>
+          <div id="html-control" class="html-control" hidden>
+            <label for="html-mode">HTML</label><select id="html-mode" aria-label="HTML 预览模式"><option value="preview">网页预览</option><option value="interactive">交互预览（JavaScript）</option><option value="source">源代码</option></select>
+            <button id="html-fullscreen" type="button">全屏</button>
+          </div>
           <label id="markdown-control" hidden><input id="markdown-render" type="checkbox" autocomplete="off"> 渲染 Markdown</label>
           <button id="markdown-edit" type="button" hidden>编辑 Markdown</button>
           <button id="pano" hidden>360° 全景</button><button id="copy-link" hidden>复制预览链接</button><button id="download" hidden>下载</button>

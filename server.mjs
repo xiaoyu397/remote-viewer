@@ -5,6 +5,7 @@ import {installGpu} from './gpu-server.mjs';
 import {installUpdates} from './update.mjs';
 import {installVideo} from './transcode.mjs';
 import {createFileBrowser} from './file-browser.mjs';
+import {installHtmlPreview} from './html-preview.mjs';
 import express from 'express';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -25,6 +26,7 @@ app.get('/api/list',async(req,res)=>{
 const models=express.Router();
 models.get('/model/*parts',async(req,res)=>{try{const p=await resolve(req.params.parts.join('/'));const file=await fs.stat(p);if(!file.isFile())return res.sendStatus(403);res.set('X-Content-Type-Options','nosniff');res.set('Content-Security-Policy',"sandbox; default-src 'none'");if(!/\.(jpg|jpeg|jfif|png|webp|bmp|gif|avif|ico|svg|mp4|webm|ogv|mov|m4v|mkv|avi|mp3|wav|ogg|flac)$/i.test(p))res.type('application/octet-stream');res.sendFile(p,{dotfiles:allowHidden?'allow':'deny',acceptRanges:file.size>0});}catch{res.sendStatus(404);}});
 app.use(models);
+installHtmlPreview(app,resolve);
 installGpu(app,{enabled:o['server-gpu'],root,resolve,models,allowHidden,dist:path.join(base,'dist')});
 installCheckpoints(app,resolve,root,{allowHidden});
 installArchives(app,resolve,root,{allowHidden});

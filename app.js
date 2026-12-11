@@ -1,4 +1,5 @@
 import './update-ui.js';
+import {isHtml,createHtmlView} from './html-view.js';
 import {showModel, closeModel, setModelsVisible} from './models.js';
 import { showCheckpoint } from './checkpoint-view.js';
 import { isArchive, showArchive } from './archive-view.js';
@@ -89,6 +90,7 @@ function reset({navigation='push'}={}) {
   generation++;
   active=null; activePano=false;
   hideMarkdownControl();
+  hideHtmlControl();
   setModelsVisible(false);
   $('view').hidden=true;
   $('preview').hidden=false;
@@ -113,6 +115,7 @@ async function open(e,pano=false,{navigation='push'}={}) {
   previewRequest?.abort();
   const id=++generation;
   hideMarkdownControl();
+  hideHtmlControl();
   active=e;
   pano=activePano=Boolean(pano && img.test(e.name));
   if(!tabs.some(t=>t.path===e.path))tabs.push(e);
@@ -136,6 +139,13 @@ async function open(e,pano=false,{navigation='push'}={}) {
   p.hidden=isGS; p.replaceChildren();
   status(e.name);
 try{
+  if (isHtml(e.name)) {
+    previewRequest=new AbortController();
+    $('html-control').hidden=false;
+    createHtmlView({file:e,preview:p,mode:$('html-mode'),fullscreen:$('html-fullscreen'),
+      sourceURL:url(e),notify:status,signal:previewRequest.signal});
+    return;
+  }
   if (/\.(torch|pt|pth)$/i.test(e.name)) {
     previewRequest = new AbortController();
     await showCheckpoint(e, p, previewRequest.signal);
@@ -173,6 +183,12 @@ if(isGS){showModel(e,open);return;}if(pano){const f=document.createElement('ifra
   showText(e,p,data);
   return;
 }p.textContent='该格式暂不支持在线预览，可点击下载。';}catch(err){if(id===generation)status('打开失败：'+err.message);}}
+function hideHtmlControl() {
+  $('html-control').hidden=true;
+  $('html-mode').onchange=null;
+  $('html-fullscreen').onclick=null;
+}
+
 function hideMarkdownControl() {
   $('markdown-control').hidden = true;
   $('markdown-render').onchange = null;
