@@ -6,7 +6,8 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 const script = fileURLToPath(new URL('./inspect_checkpoint.py', import.meta.url));
-const supported = /\.(?:torch|pt|pth)$/i;
+const npzScript = fileURLToPath(new URL('./inspect_npz.py', import.meta.url));
+const supported = /\.(?:torch|pt|pth|npz)$/i;
 const limits = { depth:32, dimension:128, values:4096 };
 
 function sliceSelection(value) {
@@ -68,13 +69,15 @@ export function installCheckpoints(app, resolve, root) {
         if (path.isAbsolute(relative) || relative.split(path.sep).some(part => part.startsWith('.')) ||
             !supported.test(file) || !(await stat(file)).isFile()) throw Error('Invalid checkpoint');
       } catch {
-        return res.status(400).json({error:'请选择根目录内可访问的 .torch、.pt 或 .pth 文件。'});
+        return res.status(400).json({error:'请选择根目录内可访问的 .torch、.pt、.pth 或 .npz 文件。'});
       }
       if (controller.signal.aborted) return;
       if (running >= 2) return res.status(429).json({error:'正在读取其他检查点，请稍后重试。'});
       running++;
       acquired = true;
-      const { stdout } = await run(process.env.CHECKPOINT_PYTHON || 'python3', ['-I', script, file, mode, JSON.stringify(selection)], {
+      const npz = /\.npz$/i.test(file);
+      const interpreter = npz ? (process.env.NPZ_PYTHON || 'python3') : (process.env.CHECKPOINT_PYTHON || 'python3');
+      const { stdout } = await run(interpreter, ['-I', npz ? npzScript : script, file, mode, JSON.stringify(selection)], {
         signal: controller.signal, timeout: 60000, killSignal: 'SIGKILL', maxBuffer: 12 * 1024 * 1024,
         env: { ...process.env, CUDA_VISIBLE_DEVICES: '', OMP_NUM_THREADS: '1', MKL_NUM_THREADS:'1',
           OPENBLAS_NUM_THREADS:'1', PYTHONIOENCODING:'utf-8', TORCH_FORCE_WEIGHTS_ONLY_LOAD:'1' }
@@ -89,7 +92,7 @@ export function installCheckpoints(app, resolve, root) {
       res.json(data);
     } catch (error) {
       if (!controller.signal.aborted && !res.headersSent) {
-        const message = error.code === 'ENOENT' ? '找不到 Python 解释器，请设置 CHECKPOINT_PYTHON。'
+        const message = error.code === 'ENOENT' ? '找不到 Python 解释器，请设置 CHECKPOINT_PYTHON 或 NPZ_PYTHON。'
           : '读取检查点失败或超出预览资源限制（60 秒），请缩小切片或下载后查看。';
         res.status(503).json({ error: message });
       }

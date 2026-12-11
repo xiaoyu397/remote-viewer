@@ -15,6 +15,8 @@
 - **360° Panorama** — 支持等距柱状投影全景图，可在普通图片与全景模式之间切换。
 - **Media Preview** — 支持图片、视频、音频在线预览；视频提供 FFmpeg 兼容转码及缓存。
 - **Text Preview** — 支持代码、配置文件、日志等 UTF-8 文本的只读预览。
+- **HTML Preview** — `.html`、`.htm` 支持沙箱页面渲染、源码查看，并可对可信的自包含报告启用内联脚本。
+- **NumPy NPZ Preview** — 按数组名称查看 shape、dtype、数值切片和热力图；仅需要 Python 3 标准库，不需要 NumPy 或 PyTorch。
 - **Tensor Preview** — 支持 `.torch`、`.pt`、`.pth` 检查点，浏览嵌套结构、筛选张量、选择多维切片，并在数值表格与二维热力图之间切换。
 - **Archive Preview** — 支持 ZIP 和常见 TAR 压缩包，浏览包内目录、搜索文件、预览文本和图片，以及下载单个文件。
 - **Markdown Preview** — 打开 `.md` 或 `.markdown` 文件后，勾选文件栏的 **渲染 Markdown** 查看 GitHub 风格的标题、表格、任务列表和代码高亮，取消勾选即可查看原文。支持 README 中的居中 HTML 标题、图片和内嵌视频，媒体相对路径按文档所在目录解析。
@@ -31,6 +33,8 @@
 | Panoramas | 浏览器可解码的图片 | 推荐 2:1 等距柱状投影 |
 | Video | MP4, WebM, OGV, MOV, M4V, MKV, AVI | 原生播放或 FFmpeg 兼容转码 |
 | Audio | MP3, WAV, OGG, FLAC, M4A | 依赖浏览器解码能力 |
+| HTML | HTML, HTM | 沙箱渲染、源码、可选内联脚本 |
+| NumPy 数组 | NPZ | 数组元信息、切片、表格和热力图；Python 3 标准库 |
 | PyTorch 检查点 | TORCH, PT, PTH | 结构树、张量元信息、数值切片、二维热力图；需要可选的 Python/PyTorch 环境 |
 | 压缩包 | ZIP, TAR, TAR.GZ, TGZ, TAR.BZ2, TBZ2, TAR.XZ, TXZ | 包内目录、文本和图片预览，单文件下载；需要 Python 3 标准库 |
 | Text | TXT, JSON, JSONL, CSV, LOG, Markdown, Python, JavaScript, YAML, XML, Shell, C/C++ 等 | UTF-8，默认预览前 2 MiB |
@@ -89,6 +93,12 @@ CHECKPOINT_PYTHON=/path/to/venv/bin/python node remote-viewer/server.mjs --root 
 支持 `torch.save` 保存的普通张量、`state_dict` 和包含基础类型的嵌套检查点。复数等不支持数值视图的张量只显示元信息。部分稀疏或量化检查点因 PyTorch 的元信息加载限制，整个文件可能无法预览；不会为此绕过 PyTorch 校验。完整模型、自定义 Python 对象、TorchScript 和损坏文件也不保证兼容。可先在原项目的可信环境中导出普通张量或 `state_dict`。
 
 读取始终使用 `weights_only=True`，不会自动切换为不受限的反序列化，也不会运行模型推理。元信息读取使用 `FakeTensorMode`；数值读取使用独立进程并限制返回规模。`weights_only=True` 不能保证任意不可信文件都安全，仍应只浏览可信来源的检查点。
+
+### HTML 与 NPZ 预览
+
+打开 HTML 文件默认渲染静态页面，可以切换源码；可信的自包含 HTML 报告可以手动启用内联 JavaScript。预览在独立的不透明来源沙箱中运行，禁止访问父页面、表单提交和加载外部脚本、样式、图片及网络请求；内联 CSS 和 data URI 图片可用。外部资源、相对路径资源、依赖 CDN 的页面不保证完整显示。不要对不可信文件启用脚本。HTML 渲染上限为 16 MiB，源码显示前 2 MiB。
+
+打开 NPZ 文件可查看内部 NPY 数组名称、形状、dtype、元素数量，选择任意两个维度并指定其余维度索引，按需读取最多 4096 个值，可显示表格和热力图。支持 C/F 存储顺序、大小端整数、浮点数和布尔值；复数、字符串、结构化与 object 数组只显示元信息，不执行 pickle。支持压缩和未压缩 NPZ；单个成员解压大小超过 256 MiB 时仅显示元信息。默认 Python 3，可设置 `NPZ_PYTHON`。不需要安装 NumPy。NPZ 与其他预览共享文件标签及链接。
 
 ### 从源码构建
 

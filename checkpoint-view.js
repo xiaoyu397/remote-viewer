@@ -37,7 +37,7 @@ export async function showCheckpoint(file, preview, signal) {
   const section = element('section', undefined, 'tensor-preview');
   section.setAttribute('aria-label', '张量文件预览');
   const toolbar = element('div', undefined, 'tensor-toolbar');
-  toolbar.append(element('strong', '张量预览'));
+  toolbar.append(element('strong', /\.npz$/i.test(file.name) ? 'NumPy NPZ 数组预览' : '张量预览'));
   const refresh = button('重新读取文件', () => { void load(); });
   toolbar.append(refresh);
   const summary = element('p', '', 'tensor-summary');
