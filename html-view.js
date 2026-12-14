@@ -12,7 +12,8 @@ export function htmlPreviewURL(file,origin,interactive=false) {
   return '/api/html-preview/'+dir+'/'+encodeURIComponent(name)+'?'+query;
 }
 
-export function createHtmlView({file,preview,mode,fullscreen,sourceURL,notify,signal}) {
+export function createHtmlView({file,preview,mode,startServer,stopServer,fullscreen,sourceURL,notify,signal}) {
+  setupServer(file,startServer,stopServer,notify,signal);
   let revision=0, previous='preview', controller=null, closeImages=null;
   function stop(){revision++;controller?.abort();controller=null;closeImages?.();closeImages=null;}
   signal.addEventListener('abort',stop,{once:true});
@@ -82,4 +83,76 @@ export function createHtmlView({file,preview,mode,fullscreen,sourceURL,notify,si
   };
   fullscreen.onclick=()=>{preview.requestFullscreen?.().catch(error=>notify('全屏失败：'+error.message));};
   void draw('preview');
+}
+
+// Keep only the mount id across Viewer reloads, scoped to this browser tab.
+const servers=new Map();
+const headers={'X-RV-HTML-Server':'1','Content-Type':'application/json'};
+function setupServer(file,start,stop,notify,signal) {
+  const key='rv-html-server:'+file.path;
+  function remember(id){
+    if(!/^[a-f0-9]{48}$/.test(id))throw Error('服务地址无效');
+    const session={id,url:'/api/html-server/'+id+'/'+encodeURIComponent(file.name)};
+    servers.set(key,session);
+    try{sessionStorage.setItem(key,id);}catch{}
+    return session;
+  }
+  function forget(){
+    servers.delete(key);
+    try{sessionStorage.removeItem(key);}catch{}
+  }
+  try{
+    const id=sessionStorage.getItem(key);
+    if(id)remember(id);
+  }catch{}
+  function update(){
+    if(signal.aborted)return;
+    start.disabled=stop.disabled=false;
+    start.textContent=servers.has(key)?'进入 Server':'启动 Server';
+    stop.hidden=!servers.has(key);
+  }
+  update();
+  start.onclick=async()=>{
+    let session=servers.get(key);
+    if(!session&&!confirm('仅为可信报告启动 Server。页面可运行 JavaScript，读取所在目录及子目录中的静态资源和数据。30 分钟无访问会自动停止。继续？'))return;
+    const tab=window.open('about:blank','_blank');
+    if(!tab){notify('请允许新标签页，再次点击启动 Server。');return;}
+    tab.opener=null;
+    tab.document.body.textContent='正在启动 HTML Server…';
+    start.disabled=stop.disabled=true;
+    try {
+      if(session){
+        const response=await fetch(session.url,{method:'HEAD',redirect:'error'});
+        if(!response.ok){
+          forget();
+          throw Error('服务已停止或过期，请重新启动。');
+        }
+      }else{
+        const response=await fetch('/api/html-server',{method:'POST',headers,body:JSON.stringify({path:file.path}),redirect:'error'});
+        if(!response.ok)throw Error((await response.json().catch(()=>null))?.error||'HTTP '+response.status);
+        session=remember((await response.json()).id);
+      }
+      // Opaque documents cannot send a proxy's same-site login cookie.
+      // Probe without credentials before navigating to the native HTTP page.
+      const probe=await fetch(session.url,{method:'HEAD',credentials:'omit',redirect:'error'}).catch(()=>null);
+      const direct=probe?.ok&&probe.headers.get('Access-Control-Allow-Origin')==='null';
+      tab.location.replace(direct?session.url:'/html-server.html#'+session.url);
+      if(!signal.aborted)notify(file.name+' · Server 已启动'+(direct?'':'（认证代理兼容模式）'));
+    }catch(error){
+      tab.close();
+      if(!signal.aborted)notify('启动 Server 失败：'+error.message);
+    }finally{update();}
+  };
+  stop.onclick=async()=>{
+    const session=servers.get(key);
+    if(!session)return update();
+    start.disabled=stop.disabled=true;
+    try {
+      const response=await fetch('/api/html-server/'+session.id,{method:'DELETE',headers,redirect:'error'});
+      if(response.status!==204)throw Error('HTTP '+response.status);
+      forget();
+      if(!signal.aborted)notify(file.name+' · Server 已停止');
+    }catch(error){if(!signal.aborted)notify('停止 Server 失败：'+error.message);}
+    finally{update();}
+  };
 }

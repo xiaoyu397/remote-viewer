@@ -1,5 +1,5 @@
 // Load only declared report assets through the already authenticated parent.
-// Never send the proxy cookie/token or a privileged fetch bridge to the frame.
+// Never pass proxy credentials or unrestricted fetch access to the frame.
 const MAX_ASSET=32*1024*1024, MAX_TOTAL=128*1024*1024, MAX_FILES=512;
 const imageType=/^image\/(?:png|jpeg|gif|webp|avif|bmp|x-icon|vnd.microsoft.icon|svg\+xml)$/i;
 const scriptType=/^(?:text|application)\/(?:javascript|ecmascript|x-javascript)$/i;
@@ -64,8 +64,8 @@ const clickBridge=String.raw`document.addEventListener('click',function(e){
   else{var target=document.getElementById(el.dataset.rvAnchor);if(target)target.scrollIntoView();}
 },true);`;
 
-export async function bundleReport(documentURL,{interactive=false,signal}={}) {
-  const url=new URL(documentURL,location.origin),scope=new URL('.',url);
+export async function bundleReport(documentURL,{interactive=false,signal,server}={}) {
+  const url=new URL(documentURL,location.origin),scope=server?.scope??new URL('.',url);
   let total=0,active=0;const queue=[],cache=new Map(),failures=[],images=new Map();
   const account=n=>{total+=n;if(total>MAX_TOTAL)throw Error('报告资源总量超过 128 MiB');};
   async function slot(fn){
@@ -87,7 +87,7 @@ export async function bundleReport(documentURL,{interactive=false,signal}={}) {
         if(!r.ok)throw Error('HTTP '+r.status);
         if(!types[kind]?.test(mime))throw Error('资源类型不匹配（可能是认证页面）');
         const bytes=await readLimited(r,MAX_ASSET,account);
-        return {data:dataURL(bytes,mime),text:kind==='style'?new TextDecoder().decode(bytes):null,href};
+        return {data:dataURL(bytes,mime),text:kind==='style'||(server&&kind==='script')?new TextDecoder().decode(bytes):null,href};
       }));
     }
     return cache.get(key);
@@ -116,6 +116,8 @@ export async function bundleReport(documentURL,{interactive=false,signal}={}) {
     out.push(text.slice(last));return out.join('');
   }
   const response=await fetch(url.href,{credentials:'same-origin',redirect:'error',signal});
+  if(server&&response.status===410)throw Error('Server 已停止或过期。');
+  if(server&&response.headers.get('Access-Control-Allow-Origin')!=='null')throw Error('无法确认报告来源，请检查登录状态。');
   if(!response.ok)throw Error('报告读取失败：HTTP '+response.status+'，请确认已登录 Remote Viewer');
   if(!/^text\/html\b/i.test(response.headers.get('Content-Type')||''))throw Error('报告返回类型不是 HTML，请检查认证或后端版本');
   const source=new TextDecoder().decode(await readLimited(response,MAX_ASSET,account));
@@ -170,7 +172,10 @@ export async function bundleReport(documentURL,{interactive=false,signal}={}) {
   }
   for(const el of content.querySelectorAll('script')){
     if(!interactive){el.remove();continue;}
-    if(el.type==='module'){failures.push('ES Module 脚本暂不支持');el.remove();continue;}
+    if(el.type==='module'){
+      if(!server){failures.push('ES Module 脚本暂不支持');el.remove();}
+      continue;
+    }
     if(!el.hasAttribute('src'))continue;
     const raw=el.getAttribute('src');el.removeAttribute('src');
     // Remove integrity and CORS metadata, since the bytes are already fetched
@@ -179,13 +184,16 @@ export async function bundleReport(documentURL,{interactive=false,signal}={}) {
     tasks.push((async()=>{const a=await safeLoad(raw,url.href,'script');if(a)el.src=a.data;else el.remove();})());
   }
   await Promise.all(tasks);
-  // All ordinary links are inert. An image link opens only a preloaded image
-  // in the parent; it never navigates to an authenticated endpoint.
+  if(server)await server.prepareModules({content,url,scope,load,failures,dataURL});
+  // Embedded previews keep links inert. Only a live server session can
+  // follow a relative link, which the parent checks again on click.
   for(const a of content.querySelectorAll('a,area')){
     const href=a.getAttribute('href');a.removeAttribute('href');
     a.removeAttribute('xlink:href');
     const img=a.querySelector('img[data-rv-image]');
-    if(img){a.dataset.rvImage=img.dataset.rvImage;a.style.cursor='zoom-in';}
+    if(server&&href&&!href.startsWith('#')&&reportAssetURL(href,url,scope)){
+      a.setAttribute('href',href);
+    }else if(img&&!server){a.dataset.rvImage=img.dataset.rvImage;a.style.cursor='zoom-in';}
     else if(href?.startsWith('#')&&href.length>1){
       a.dataset.rvAnchor=href.slice(1);a.style.cursor='pointer';
     }else if(href&&/\.(?:png|jpe?g|gif|webp|avif|bmp|svg|ico)(?:[?#]|$)/i.test(href)){
@@ -199,7 +207,7 @@ export async function bundleReport(documentURL,{interactive=false,signal}={}) {
     "style-src 'unsafe-inline'","img-src data: blob:","font-src data:","media-src data: blob:",
     interactive?"script-src 'unsafe-inline' data:":"script-src 'nonce-"+nonce+"'"].join('; ');
   const meta=document.createElement('meta');meta.httpEquiv='Content-Security-Policy';meta.content=policy;
-  const bridge=document.createElement('script');if(!interactive)bridge.nonce=nonce;bridge.textContent=clickBridge;
+  const bridge=document.createElement('script');if(!interactive)bridge.setAttribute('nonce',nonce);bridge.textContent=server?.bridge??clickBridge;
   // Keep all untrusted nodes in the inert template until serialization.
   content.prepend(bridge);
   // Insert the policy before any report markup. The frame has an opaque origin.

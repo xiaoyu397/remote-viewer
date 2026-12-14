@@ -26,7 +26,7 @@ test('HTML preview renders local assets and isolates scripts, with source mode a
   await fs.writeFile(path.join(dir,'index.html'),source);
   await fs.writeFile(path.join(dir,'style.css'),'#heading {color: rgb(12, 34, 56)}');
   // Use SVG for a deterministic local image.
-  await fs.writeFile(path.join(dir,'plot.svg'),'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1"/></svg>');
+  await fs.writeFile(path.join(dir,'plot.svg'),'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24"/></svg>');
   const htmlSource=source.replace('plot.png','plot.svg');
   await fs.writeFile(path.join(dir,'index.html'),htmlSource);
   await fs.writeFile(path.join(dir,'chart.js'),"const state=document.querySelector('#state');state.textContent='interactive';document.querySelector('#action').onclick=()=>state.textContent='clicked';try{parent.document.body.dataset.escaped='yes'}catch{document.body.dataset.isolated='yes'}fetch('/api/list').then(()=>document.body.dataset.api='allowed').catch(()=>document.body.dataset.api='blocked');");
@@ -43,6 +43,11 @@ test('HTML preview renders local assets and isolates scripts, with source mode a
   app.use('/api/html-preview',(req,res,next)=>{
     const dest=req.get('Sec-Fetch-Dest');
     if(dest && dest!=='empty')return res.status(401).type('text/plain').send('Remote Viewer 需要访问令牌。');
+    next();
+  });
+  let requireLogin=false;
+  app.use('/api/html-server',(req,res,next)=>{
+    if(requireLogin&&req.get('Cookie')!=='auth=test')return res.sendStatus(401);
     next();
   });
   installHtmlPreview(app,resolve);
@@ -74,6 +79,7 @@ test('HTML preview renders local assets and isolates scripts, with source mode a
   t.after(()=>browser.close());
   const page=await browser.newPage();
   page.setDefaultTimeout(10000);
+  await page.context().addCookies([{name:'auth',value:'test',url:origin,sameSite:'Lax',httpOnly:true}]);
   const location=new URL('/',origin);location.searchParams.set('file',relative);
   await page.goto(location.href);
   const frame=page.frameLocator('#preview iframe');
@@ -98,4 +104,83 @@ test('HTML preview renders local assets and isolates scripts, with source mode a
   await page.locator('#files a[title="ordinary.txt"]').click();
   await page.locator('#preview pre').waitFor();
   assert.equal(await page.locator('#html-control').isHidden(),true);
+
+  // Exercise the new-tab server against the same distribution with and without a login proxy.
+  const name='指标 + # %2F.htm';
+  const file=report+'/'+name;
+  const dataDir=path.join(dir,'data');
+  await fs.mkdir(dataDir);
+  await fs.writeFile(path.join(dataDir,'metrics.json'),'{"score":42}');
+  await fs.writeFile(path.join(dataDir,'index.html'),'<h1>Details</h1><img src="../plot.svg">');
+  await fs.writeFile(path.join(dataDir,'value.js'),'export default 7;');
+  await fs.writeFile(path.join(dir,'module.mjs'),"export {default} from './data/value.js';");
+  await fs.writeFile(path.join(dir,'.hidden.json'),'hidden');
+  await fs.writeFile(path.join(dir,'package.env'),'unsupported');
+  await fs.writeFile(path.join(dir,name),`<!doctype html>
+    <link rel="stylesheet" href="style.css"><h1 id="heading">Experiment</h1>
+    <img id="plot" src="plot.svg"><a href="data/">Details</a><p id="score"></p>
+    <script>
+      fetch('data/metrics.json?v=1').then(r=>r.json()).then(data=>document.querySelector('#score').textContent=data.score);
+      fetch('/api/list').then(()=>document.body.dataset.api='allowed').catch(()=>document.body.dataset.api='blocked');
+      try{localStorage.getItem('key')}catch{document.body.dataset.isolated='yes'}
+    </script>
+    <script type="module">import value from './module.mjs';document.body.dataset.module=value;</script>`);
+  const entry=new URL('/',origin);entry.searchParams.set('file',file);
+  await page.goto(entry.href);
+  const start=page.locator('#html-server'),stop=page.locator('#html-stop');
+  page.once('dialog',dialog=>dialog.dismiss());
+  await start.click();
+  assert.equal(await stop.isHidden(),true);
+  const api=origin+'/api/html-server';
+  const post={method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({path:file})};
+  assert.equal((await fetch(api,post)).status,403);
+  post.headers['X-RV-HTML-Server']='1';
+  for(const bad of ['../x.html',report+'/../index.html',report+'/style.css']){
+    assert.ok(!(await fetch(api,{...post,body:JSON.stringify({path:bad})})).ok);
+  }
+  for(const proxy of [false,true])await t.test(proxy?'HTML Server behind a cookie proxy':'HTML Server over HTTP',async()=>{
+    requireLogin=proxy;
+    const opened=page.context().waitForEvent('page',{timeout:5000});
+    page.once('dialog',dialog=>dialog.accept());
+    await start.click();
+    const tab=await opened;
+    tab.setDefaultTimeout(5000);
+    await tab.waitForURL(proxy?'**/html-server.html#**':'**/api/html-server/**');
+    const view=proxy?tab.frameLocator('iframe'):tab;
+    await view.locator('body[data-api=blocked][data-isolated=yes]').waitFor();
+    assert.equal(await view.locator('#heading').evaluate(e=>getComputedStyle(e).color),'rgb(12, 34, 56)');
+    await view.locator('#plot').evaluate(e=>e.decode());
+    await view.locator('#score').getByText('42').waitFor();
+    assert.equal(await tab.evaluate(()=>opener===null),true);
+    await view.locator('body[data-module="7"]').waitFor();
+    if(!proxy){
+      const rootURL=new URL('.',tab.url());
+      for(const bad of ['escape.js','.hidden.json','%2e%2e%2Foutside.js','data%2Fmetrics.json','package.env']){
+        assert.equal((await fetch(new URL(bad,rootURL))).status,404);
+      }
+      const partial=await fetch(new URL('data/metrics.json',rootURL),{headers:{Range:'bytes=0-1'}});
+      assert.equal(partial.status,206);
+      assert.equal(await partial.text(),'{"');
+    }
+    const url=proxy?origin+new URL(tab.url()).hash.slice(1):tab.url();
+    assert.equal(await start.textContent(),'进入 Server');
+    await fs.writeFile(path.join(dataDir,'metrics.json'),'{"score":51}');
+    await tab.reload();
+    await view.locator('#score').getByText('51').waitFor();
+    await fs.writeFile(path.join(dataDir,'metrics.json'),'{"score":42}');
+    await view.locator('a').click();
+    await view.getByRole('heading',{name:'Details'}).waitFor();
+    await view.locator('img').evaluate(e=>e.decode());
+    await page.reload();
+    await stop.waitFor({state:'visible'});
+    const again=page.context().waitForEvent('page',{timeout:5000});
+    await start.click();
+    const reopened=await again;
+    await reopened.waitForURL(proxy?origin+'/html-server.html#'+url.slice(origin.length):url,{timeout:5000});
+    await reopened.close();
+    await stop.click();
+    await stop.waitFor({state:'hidden'});
+    assert.equal((await page.request.get(url)).status(),410);
+    await tab.close();
+  });
 });

@@ -143,6 +143,7 @@ try{
     previewRequest=new AbortController();
     $('html-control').hidden=false;
     createHtmlView({file:e,preview:p,mode:$('html-mode'),fullscreen:$('html-fullscreen'),
+      startServer:$('html-server'),stopServer:$('html-stop'),
       sourceURL:url(e),notify:status,signal:previewRequest.signal});
     return;
   }
@@ -187,6 +188,7 @@ function hideHtmlControl() {
   $('html-control').hidden=true;
   $('html-mode').onchange=null;
   $('html-fullscreen').onclick=null;
+  $('html-server').onclick=$('html-stop').onclick=null;
 }
 
 function hideMarkdownControl() {
