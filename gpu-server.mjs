@@ -4,11 +4,15 @@ import {randomUUID} from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-function validView(view) {
+export function validView(view) {
   const vector=(v,n) => Array.isArray(v) && v.length===n && v.every(Number.isFinite);
   return view && [view.width,view.height].every(n => Number.isInteger(n) && n>0 && n<=1600)
     && view.width*view.height<=1440000 && vector(view.position,3) && vector(view.quaternion,4)
-    && Number.isFinite(view.fov) && view.fov>=20 && view.fov<=120 && Number.isFinite(view.near)
+    && (view.splatMode===undefined || ['spark','classic','none'].includes(view.splatMode))
+    && Number.isFinite(view.fov) && (view.intrinsics===undefined ? view.fov>=20 && view.fov<=120 :
+      vector(view.intrinsics,4) && view.intrinsics.every((v,i)=>i<2 ? v>.001 && v<1000 : Math.abs(v)<10)
+      && view.fov>0 && view.fov<180)
+    && Number.isFinite(view.near)
     && Number.isFinite(view.far) && view.near>0 && view.far>view.near && typeof view.flipped==='boolean';
 }
 

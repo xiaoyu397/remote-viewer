@@ -1,6 +1,8 @@
 import {Box3, Euler, PerspectiveCamera, Quaternion, Vector3} from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {createRemoteRenderer} from './remote-renderer.js';
+import {cameraControls} from './model-cameras.js';
+import {fitResolution} from './camera-view.js';
 
 const el = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -42,6 +44,17 @@ function initPane(path) {
   const keys = new Set(), movement = new Set(['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','ShiftLeft','ShiftRight']);
   let stage, bounds, ready=false, flipped=false, visible=true, drag, epoch=0, raf=0, last=0;
   let canvas = document.querySelector('canvas');
+  let calibrated, orbitingBeforeLock;
+  cameraControls(path, view => {
+    clear();
+    if (!calibrated) orbitingBeforeLock = orbit.enabled;
+    calibrated = view;
+    el('navigation').hidden = Boolean(view);
+    surface.classList.toggle('locked',Boolean(view));
+    setMode(!view && orbitingBeforeLock, false);
+    if (view) el('mode').textContent = 'LoopMap · 锁定';
+    el('view-info').textContent = view ? '' : 'WASD / Q / E';
+  });
   const tellParent = type => { if (parent !== window) parent.postMessage({type},location.origin); };
   document.addEventListener('pointerdown', () => tellParent('model-focus'), true);
   document.addEventListener('focusin', () => tellParent('model-focus'));
@@ -51,7 +64,7 @@ function initPane(path) {
     const dt = Math.min((time-last)/1000,.05);
     last = time;
     if (orbit.enabled) orbit.update();
-    else if (keys.size) {
+    else if (!calibrated && keys.size) {
       const axis = (positive,negative) => Number(keys.has(positive))-Number(keys.has(negative));
       direction.set(axis('KeyD','KeyA'),0,axis('KeyS','KeyW')).applyQuaternion(camera.quaternion);
       direction.addScaledVector(camera.up,axis('KeyE','KeyQ'));
@@ -62,13 +75,22 @@ function initPane(path) {
     if (width && height) {
       camera.aspect = width/height;
       camera.updateProjectionMatrix();
-      const ratio = el('backend').value === 'server' ? 1 : Math.min(devicePixelRatio,2);
-      try {
-        stage.draw({width:Math.max(1,Math.round(width*ratio)),height:Math.max(1,Math.round(height*ratio)),
+      const remote = el('backend').value === 'server';
+      const ratio = remote ? 1 : Math.min(devicePixelRatio,2);
+      const view = calibrated ? {...calibrated, ...fitResolution(calibrated.width,calibrated.height,remote)}
+        : {width:Math.max(1,Math.round(width*ratio)),height:Math.max(1,Math.round(height*ratio)),
           position:camera.position.toArray(),quaternion:camera.quaternion.toArray(),fov:camera.fov,
-          near:camera.near,far:camera.far,flipped});
+          near:camera.near,far:camera.far,flipped};
+      view.splatMode = el('splat-mode').value;
+      try {
+        stage.draw(view);
       } catch (error) { fail(error); return; }
-      el('pose').textContent = camera.position.toArray().map(n => n.toFixed(3)).join(', ');
+      el('pose').textContent = view.position.map(n => n.toFixed(3)).join(', ');
+      if (calibrated) {
+        const scaled = view.width!==calibrated.width || view.height!==calibrated.height;
+        const info = (scaled ? calibrated.width+'×'+calibrated.height+' → ' : '')+view.width+'×'+view.height;
+        if (el('view-info').textContent!==info) el('view-info').textContent=info;
+      }
     }
     raf = requestAnimationFrame(tick);
   }
@@ -124,10 +146,10 @@ function initPane(path) {
     el('fov').value=camera.fov;
     el('angle').textContent=Math.round(camera.fov)+'°';
   }
-  function setMode(orbiting) {
+  function setMode(orbiting, focus=true) {
     clear(); orbit.enabled=orbiting;
     el('mode').textContent=orbiting?'全局环绕':'第一人称';
-    canvas.focus();
+    if (focus) canvas.focus();
   }
   function frame() {
     if (!bounds) return;
@@ -155,7 +177,7 @@ function initPane(path) {
   el('full').onclick=() => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
   surface.addEventListener('pointerdown', e => {
     canvas.focus();
-    if (orbit.enabled || e.button!==0) return;
+    if (calibrated || orbit.enabled || e.button!==0) return;
     drag={id:e.pointerId,x:e.clientX,y:e.clientY};
     surface.setPointerCapture(e.pointerId);
   });
@@ -168,10 +190,10 @@ function initPane(path) {
   };
   for (const event of ['pointerup','pointercancel','lostpointercapture']) surface.addEventListener(event,()=>{drag=null;});
   surface.addEventListener('wheel',e => {
-    if (!orbit.enabled) { e.preventDefault(); setFov(camera.fov+Math.sign(e.deltaY)*3); }
+    if (!calibrated && !orbit.enabled) { e.preventDefault(); setFov(camera.fov+Math.sign(e.deltaY)*3); }
   },{passive:false});
   surface.onkeydown=e => {
-    if (orbit.enabled || e.metaKey || e.ctrlKey || e.altKey || !movement.has(e.code)) return;
+    if (calibrated || orbit.enabled || e.metaKey || e.ctrlKey || e.altKey || !movement.has(e.code)) return;
     keys.add(e.code); e.preventDefault();
   };
   window.onkeyup=e => keys.delete(e.code);

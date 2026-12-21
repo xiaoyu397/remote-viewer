@@ -1,3 +1,5 @@
+import {fitResolution} from './camera-view.js';
+
 const api = '/api/gpu/sessions';
 async function post(path, data, signal) {
   const response = await fetch(path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data), signal});
@@ -30,8 +32,7 @@ export function createRemoteRenderer(canvas, onError) {
     return info;
   }
   async function frame(view) {
-    const scale = Math.min(1, 1600 / Math.max(view.width, view.height), 1200 / Math.sqrt(view.width * view.height));
-    const width = Math.max(1, Math.floor(view.width * scale)), height = Math.max(1, Math.floor(view.height * scale));
+    const {width,height} = fitResolution(view.width,view.height,true);
     const response = await post(api + '/' + id + '/frame', {...view, width, height}, abort.signal);
     const image = await createImageBitmap(await response.blob());
     try {

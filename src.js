@@ -1,5 +1,6 @@
 import { Color, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
+import { applyProjection } from './camera-view.js';
 
 export function createRenderer(canvas, requireHardware = false) {
   const renderer = new WebGLRenderer({canvas, failIfMajorPerformanceCaveat:requireHardware});
@@ -43,7 +44,10 @@ export function createRenderer(canvas, requireHardware = false) {
       camera.fov = view.fov;
       camera.near = view.near;
       camera.far = view.far;
-      camera.updateProjectionMatrix();
+      applyProjection(camera,view.intrinsics);
+      // Classic expands the footprint without Spark's peak-opacity compensation.
+      spark.preBlurAmount = view.splatMode === 'classic' ? .3 : 0;
+      spark.blurAmount = !view.splatMode || view.splatMode === 'spark' ? .3 : 0;
       model.rotation.x = view.flipped ? Math.PI : 0;
       renderer.render(scene, camera);
     },
