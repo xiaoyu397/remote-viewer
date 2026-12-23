@@ -47,6 +47,11 @@ button:hover { background: var(--hover); }
 #files { flex: 1; overflow: auto; padding: 0 6px 12px; color: var(--muted); }
 #files :is(button,a) { display: block; width: 100%; padding: 5px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--fg); font: inherit; font-weight: 400; text-align: left; text-decoration: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #files :is(button,a):hover { background: var(--hover); }
+#files .tree-line { display:flex; align-items:center; gap:2px; }
+#files .tree-line > :first-child { min-width:0; flex:1; }
+#files .tree-download { display:grid; place-items:center; flex:none; width:28px; height:28px; padding:0; color:var(--muted); }
+#files .tree-download:is(:hover,:focus-visible) { color:var(--accent); background:var(--hover); }
+.download-icon { --glyph:url('@primer/octicons/build/svg/download-16.svg'); }
 #files :is(button,a).selected { background: var(--selected); box-shadow: inset 3px 0 var(--accent); }
 #files :is(button,a)[title]::before { content: ''; vertical-align: -3px; margin: 0 8px 0 14px; color: var(--muted); --glyph: url('@primer/octicons/build/svg/file-16.svg'); }
 #files button[aria-expanded] { position: relative; }

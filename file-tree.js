@@ -53,6 +53,14 @@ export function createFileTree({ root, search, refresh, collapse, openFolder, fo
   }
   function relativePath(path) {return workspace ? (path===workspace ? '.' : path.slice(workspace.length+1)) : (path || '.');}
   function absolutePath(path) {return path ? serverRoot + (serverRoot.endsWith('/') ? '' : '/') + path : serverRoot;}
+  function download(entry) {
+    if (!entry.path || entry.unavailable) return;
+    const link=document.createElement('a');
+    link.href='/api/download?'+new URLSearchParams({path:entry.path,...queryOptions()});
+    link.download=entry.path.split('/').at(-1)+(entry.directory?'.zip':'');
+    link.click();
+    notify('已请求下载 · '+link.download);
+  }
   function context(event,entry) {
     event.preventDefault(); event.stopPropagation(); menu.replaceChildren();
     const action=(label,fn)=>{const b=document.createElement('button'); b.type='button'; b.textContent=label; b.setAttribute('role','menuitem'); b.onclick=()=>{closeMenu();fn();}; menu.append(b);};
@@ -61,6 +69,8 @@ export function createFileTree({ root, search, refresh, collapse, openFolder, fo
     if(entry.unavailable) {/* only copy paths */}
     else if(entry.directory) action('Open Folder / 打开文件夹',()=>openWorkspace(entry.path));
     else action('Copy Preview Link / 复制预览链接',()=>copyLink(entry,workspace));
+    if(entry.path && !entry.unavailable)
+      action(entry.directory?'下载文件夹（ZIP）':'下载文件',()=>download(entry));
     menu.hidden=false; menu.style.left=Math.max(0,Math.min(event.clientX,innerWidth-menu.offsetWidth))+'px'; menu.style.top=Math.max(0,Math.min(event.clientY,innerHeight-menu.offsetHeight))+'px'; menu.firstElementChild.focus();
   }
   function updateFolderLabel(){const value=absolutePath(workspace);folderLocation.textContent=value;folderLocation.title=value;}
@@ -146,11 +156,25 @@ export function createFileTree({ root, search, refresh, collapse, openFolder, fo
         row.style.setProperty('--indent', (4 + depth * 16) + 'px');
         row.title = entry.path;
         row.oncontextmenu=event=>context(event,entry);
-        fragment.append(row);
+        const line=document.createElement('div');
+        line.className='tree-line';
+        line.append(row);
+        fragment.append(line);
         if(entry.symlink)row.dataset.symlink='true';
         if(entry.unavailable) {
           row.disabled=true; row.textContent=entry.name+'（不可访问）'; continue;
         }
+        const save=document.createElement('button');
+        save.type='button';
+        save.className='tree-download';
+        const label=(entry.directory?'下载文件夹（ZIP）':'下载文件')+' · '+entry.name;
+        save.setAttribute('aria-label',label);
+        const icon=document.createElement('span');
+        icon.className='icon download-icon';
+        icon.title=label;
+        save.append(icon);
+        save.onclick=()=>download(entry);
+        line.append(save);
         if (!entry.directory) {
           row.href = fileHref(entry,workspace);
           row.dataset.kind = fileIcon(entry.name);
@@ -261,6 +285,6 @@ export function createFileTree({ root, search, refresh, collapse, openFolder, fo
     return true;
   }
 
-  return {select, getWorkspace:()=>workspace, changeFolder, reveal, cancelPending, fetchListing, enableLinksForPreview};
+  return {select, download, getWorkspace:()=>workspace, changeFolder, reveal, cancelPending, fetchListing, enableLinksForPreview};
 }
 

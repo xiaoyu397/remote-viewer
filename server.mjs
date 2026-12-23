@@ -1,5 +1,6 @@
 import {installCheckpoints} from './checkpoint.mjs';
 import {installArchives} from './archive.mjs';
+import {installDownloads} from './download.mjs';
 import {installMarkdownEditing} from './markdown-edit.mjs';
 import {installGpu} from './gpu-server.mjs';
 import {installUpdates} from './update.mjs';
@@ -30,6 +31,7 @@ installHtmlPreview(app,resolve);
 installGpu(app,{enabled:o['server-gpu'],root,resolve,models,allowHidden,dist:path.join(base,'dist')});
 installCheckpoints(app,resolve,root,{allowHidden});
 installArchives(app,resolve,root,{allowHidden});
+installDownloads(app,resolve,root,{allowHidden});
 installMarkdownEditing(app,resolve,root);
 await installUpdates(app,{base,host:o.host});
 await installVideo(app,resolve,root,{allowHidden});

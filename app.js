@@ -23,8 +23,16 @@ const fileTree = createFileTree({
   openFile: open, fileIcon: name => gs.test(name) ? 'model' : isArchive(name) ? 'archive' : img.test(name) ? 'image' : video.test(name) ? 'video' : 'file',
   fileHref: (entry, folder) => filePreviewURL(location.href, {file:entry.path, folder}),
   copyLink: (entry, folder) => copyPreviewLink(filePreviewURL(location.href, {file:entry.path, folder}), status),
-  onWorkspaceChange: () => {cancelRoute(); syncLocation();}
+  onWorkspaceChange: () => {cancelRoute(); syncLocation(); updateFolderDownload();}
 });
+
+function updateFolderDownload() {
+  const folder=active ? active.path.split('/').slice(0,-1).join('/') : fileTree.getWorkspace();
+  const button=$('download-folder');
+  button.hidden=!folder;
+  button.title='下载整个文件夹（ZIP） · '+folder;
+  button.onclick=()=>fileTree.download({path:folder,directory:true});
+}
 
 function cancelRoute() {
   routeEpoch++;
@@ -89,6 +97,7 @@ function reset({navigation='push'}={}) {
   previewRequest?.abort();
   generation++;
   active=null; activePano=false;
+  updateFolderDownload();
   hideMarkdownControl();
   hideHtmlControl();
   setModelsVisible(false);
@@ -117,6 +126,7 @@ async function open(e,pano=false,{navigation='push'}={}) {
   hideMarkdownControl();
   hideHtmlControl();
   active=e;
+  updateFolderDownload();
   pano=activePano=Boolean(pano && img.test(e.name));
   if(!tabs.some(t=>t.path===e.path))tabs.push(e);
   drawTabs();
@@ -131,7 +141,7 @@ async function open(e,pano=false,{navigation='push'}={}) {
   $('copy-link').onclick=()=>copyPreviewLink(filePreviewURL(location.href, {
     file:e.path, folder:fileTree.getWorkspace(), pano
   }), status);
-  $('download').onclick=()=>{const a=document.createElement('a');a.href=url(e);a.download=e.name;a.click();};
+  $('download').onclick=()=>fileTree.download(e);
   syncLocation(navigation);
   const isGS=gs.test(e.name);
   $('view').hidden=!isGS;
@@ -293,6 +303,7 @@ async function restoreLocation() {
     if(state.file)status('正在打开文件链接…');
     const folder=await fileTree.changeFolder(state.folder, {notifyChange:false});
     if(epoch!==routeEpoch || folder===null)return;
+    updateFolderDownload();
     if(!state.file) {
       syncLocation('replace');
       return;
